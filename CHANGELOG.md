@@ -68,7 +68,8 @@ or renamed. Charts that were drawn wrongly before will look different.
 - Markers on the last point and on the axis minimum are drawn, and
   `MarkerShape.cross` is visible.
 - Bar data labels and reference line dots sit on their own bar.
-- `annotations` are drawn on bar charts with a plain `FusionChartConfiguration`.
+- `annotations` are drawn on bar charts with a plain `FusionChartConfiguration`,
+  and changing only an annotation always repaints the chart.
 - Grids with more than 100 lines cover the whole chart.
 
 #### Pie and donut charts

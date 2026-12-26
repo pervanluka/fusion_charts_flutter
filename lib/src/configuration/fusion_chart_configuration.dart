@@ -1,5 +1,6 @@
 // lib/src/configuration/fusion_chart_configuration.dart
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/src/configuration/fusion_tooltip_configuration.dart';
 import '../annotations/fusion_reference_line.dart';
@@ -324,9 +325,8 @@ class FusionChartConfiguration {
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
-    // `annotations` is left out on purpose: bar charts restart their entry
-    // animation when the config changes, and annotations repaint without that.
     return other is FusionChartConfiguration &&
+        listEquals(other.annotations, annotations) &&
         other.theme == theme &&
         other.tooltipBehavior == tooltipBehavior &&
         other.crosshairBehavior == crosshairBehavior &&
@@ -352,6 +352,7 @@ class FusionChartConfiguration {
   @override
   int get hashCode {
     return Object.hashAll([
+      ...annotations,
       theme,
       tooltipBehavior,
       crosshairBehavior,

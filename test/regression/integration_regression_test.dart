@@ -120,4 +120,40 @@ void main() {
     expect(added, hasLength(2));
     expect((added[0].dx - added[1].dx).abs(), greaterThan(50));
   });
+
+  testWidgets('changing only an annotation repaints the chart', (tester) async {
+    final lines = [
+      line([1, 9]),
+    ];
+    final bars = [
+      bar([1, 9]),
+    ];
+
+    Future<List<CustomPainter>> show(FusionReferenceLine annotation) async {
+      final config = FusionChartConfiguration(
+        enableAnimation: false,
+        annotations: [annotation],
+      );
+      await tester.pumpWidget(
+        app(FusionLineChart(series: lines, config: config)),
+      );
+      final painter = linePainter(tester);
+      await tester.pumpWidget(
+        app(FusionBarChart(series: bars, config: config)),
+      );
+      return [painter, barPainter(tester)];
+    }
+
+    final before = await show(const FusionReferenceLine(value: 3));
+    final same = await show(FusionReferenceLine(value: [3.0].first));
+    final moved = await show(const FusionReferenceLine(value: 7));
+    final restyled = await show(
+      const FusionReferenceLine(value: 3, showDot: true),
+    );
+    for (var i = 0; i < before.length; i++) {
+      expect(same[i].shouldRepaint(before[i]), isFalse);
+      expect(moved[i].shouldRepaint(before[i]), isTrue);
+      expect(restyled[i].shouldRepaint(before[i]), isTrue);
+    }
+  });
 }

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../core/enums/fusion_annotation_overlap_strategy.dart';
 import '../core/enums/fusion_label_position.dart';
@@ -41,12 +42,12 @@ class FusionReferenceLine {
     this.overlapStrategy = FusionAnnotationOverlapStrategy.annotationWins,
     this.overlapThreshold = 0.02,
     this.visible = true,
-  })  : assert(lineWidth > 0, 'lineWidth must be positive'),
-        assert(labelBorderRadius >= 0, 'labelBorderRadius must be non-negative'),
-        assert(
-          overlapThreshold >= 0 && overlapThreshold <= 1,
-          'overlapThreshold must be between 0 and 1',
-        );
+  }) : assert(lineWidth > 0, 'lineWidth must be positive'),
+       assert(labelBorderRadius >= 0, 'labelBorderRadius must be non-negative'),
+       assert(
+         overlapThreshold >= 0 && overlapThreshold <= 1,
+         'overlapThreshold must be between 0 and 1',
+       );
 
   // ==========================================================================
   // DATA
@@ -194,9 +195,41 @@ class FusionReferenceLine {
         other.label == label &&
         other.lineColor == lineColor &&
         other.lineWidth == lineWidth &&
+        listEquals(other.lineDashPattern, lineDashPattern) &&
+        other.extendToEdge == extendToEdge &&
+        other.labelPosition == labelPosition &&
+        other.labelStyle == labelStyle &&
+        other.labelBackgroundColor == labelBackgroundColor &&
+        other.labelBorderRadius == labelBorderRadius &&
+        other.labelPadding == labelPadding &&
+        other.labelMaxWidth == labelMaxWidth &&
+        other.showDot == showDot &&
+        other.dotRadius == dotRadius &&
+        other.dotColor == dotColor &&
+        other.overlapStrategy == overlapStrategy &&
+        other.overlapThreshold == overlapThreshold &&
         other.visible == visible;
   }
 
   @override
-  int get hashCode => Object.hash(value, label, lineColor, lineWidth, visible);
+  int get hashCode => Object.hashAll([
+    value,
+    label,
+    lineColor,
+    lineWidth,
+    ...?lineDashPattern,
+    extendToEdge,
+    labelPosition,
+    labelStyle,
+    labelBackgroundColor,
+    labelBorderRadius,
+    labelPadding,
+    labelMaxWidth,
+    showDot,
+    dotRadius,
+    dotColor,
+    overlapStrategy,
+    overlapThreshold,
+    visible,
+  ]);
 }
