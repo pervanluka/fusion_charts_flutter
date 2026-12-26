@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../series/fusion_stacked_bar_series.dart';
@@ -104,18 +106,23 @@ class FusionStackedBarSeriesRenderer {
 
       if (seriesInGroup.isEmpty) continue;
 
-      final pointCount = seriesInGroup.first.dataPoints.length;
+      final pointCount = seriesInGroup
+          .map((s) => s.dataPoints.length)
+          .reduce(math.max);
       final stackedValues = <List<_StackedValue>>[];
 
       for (int pointIndex = 0; pointIndex < pointCount; pointIndex++) {
         final valuesAtPoint = <_StackedValue>[];
-        double cumulativeBase = 0;
+        // Positive values stack up from zero, negative ones down
+        double positiveTotal = 0;
+        double negativeTotal = 0;
 
         // Calculate total for 100% stacking
         double total = 0;
         if (is100Percent) {
           for (final series in seriesInGroup) {
-            if (pointIndex < series.dataPoints.length) {
+            if (pointIndex < series.dataPoints.length &&
+                series.dataPoints[pointIndex].y.isFinite) {
               total += series.dataPoints[pointIndex].y.abs();
             }
           }
@@ -124,7 +131,9 @@ class FusionStackedBarSeriesRenderer {
         // Calculate base and top for each series
         for (final series in seriesInGroup) {
           double value = 0;
-          if (pointIndex < series.dataPoints.length) {
+          // Missing values take no space in the stack
+          if (pointIndex < series.dataPoints.length &&
+              series.dataPoints[pointIndex].y.isFinite) {
             value = series.dataPoints[pointIndex].y;
           }
 
@@ -136,15 +145,16 @@ class FusionStackedBarSeriesRenderer {
           final originalValue = pointIndex < series.dataPoints.length
               ? series.dataPoints[pointIndex].y
               : 0.0;
-          final top = cumulativeBase + value;
+          final base = value < 0 ? negativeTotal : positiveTotal;
+          final top = base + value;
           valuesAtPoint.add(
-            _StackedValue(
-              base: cumulativeBase,
-              top: top,
-              originalValue: originalValue,
-            ),
+            _StackedValue(base: base, top: top, originalValue: originalValue),
           );
-          cumulativeBase = top;
+          if (value < 0) {
+            negativeTotal = top;
+          } else {
+            positiveTotal = top;
+          }
         }
 
         stackedValues.add(valuesAtPoint);
@@ -164,7 +174,9 @@ class FusionStackedBarSeriesRenderer {
   ) {
     final chartArea = context.chartArea;
     final firstSeries = visibleSeries.first;
-    final pointCount = firstSeries.dataPoints.length;
+    final pointCount = visibleSeries
+        .map((s) => s.dataPoints.length)
+        .reduce(math.max);
 
     if (pointCount == 0) {
       return _StackedBarLayout(categoryWidth: 0, groupWidth: 0, barWidth: 0);
@@ -259,6 +271,7 @@ class FusionStackedBarSeriesRenderer {
         barRect,
         series,
         isTopOfStack: isTopOfStack,
+        isNegative: stackValue.top < stackValue.base,
         seriesIndex: seriesIndex,
       );
     }
@@ -334,9 +347,9 @@ class FusionStackedBarSeriesRenderer {
 
     return Rect.fromLTRB(
       barCenterX - (layout.barWidth / 2),
-      animatedTopY,
+      math.min(animatedTopY, baseY),
       barCenterX + (layout.barWidth / 2),
-      baseY,
+      math.max(animatedTopY, baseY),
     );
   }
 
@@ -372,9 +385,9 @@ class FusionStackedBarSeriesRenderer {
     final animatedRightX = baseX + (rightX - baseX) * animationProgress;
 
     return Rect.fromLTRB(
-      baseX,
+      math.min(baseX, animatedRightX),
       barCenterY - (layout.barWidth / 2),
-      animatedRightX,
+      math.max(baseX, animatedRightX),
       barCenterY + (layout.barWidth / 2),
     );
   }
@@ -386,6 +399,7 @@ class FusionStackedBarSeriesRenderer {
     Rect barRect,
     FusionStackedBarSeries series, {
     required bool isTopOfStack,
+    required bool isNegative,
     required int seriesIndex,
   }) {
     final paint = context.getPaint(
@@ -409,21 +423,18 @@ class FusionStackedBarSeriesRenderer {
     // Rounded corners only on top of stack
     final borderRadius = isTopOfStack ? series.borderRadius : 0.0;
 
-    // For stacked bars, only round the top corners
-    if (borderRadius > 0 && isTopOfStack) {
-      final rRect = RRect.fromRectAndCorners(
-        barRect,
-        topLeft: series.isVertical
-            ? Radius.circular(borderRadius)
-            : Radius.zero,
-        topRight: series.isVertical
-            ? Radius.circular(borderRadius)
-            : Radius.circular(borderRadius),
-        bottomLeft: series.isVertical
-            ? Radius.zero
-            : Radius.circular(borderRadius),
-        bottomRight: Radius.zero,
-      );
+    // Only round the outer end: the top, or the bottom of a negative segment
+    final radius = Radius.circular(borderRadius);
+    final verticalTop = isNegative ? Radius.zero : radius;
+    final verticalBottom = isNegative ? radius : Radius.zero;
+    final rRect = RRect.fromRectAndCorners(
+      barRect,
+      topLeft: series.isVertical ? verticalTop : Radius.zero,
+      topRight: series.isVertical ? verticalTop : radius,
+      bottomLeft: series.isVertical ? verticalBottom : radius,
+      bottomRight: series.isVertical ? verticalBottom : Radius.zero,
+    );
+    if (borderRadius > 0) {
       canvas.drawRRect(rRect, paint);
     } else {
       canvas.drawRect(barRect, paint);
@@ -433,7 +444,7 @@ class FusionStackedBarSeriesRenderer {
 
     // Draw border
     if (series.borderColor != null && series.borderWidth > 0) {
-      _renderBorder(canvas, context, barRect, series, borderRadius);
+      _renderBorder(canvas, context, rRect, series);
     }
   }
 
@@ -454,9 +465,8 @@ class FusionStackedBarSeriesRenderer {
   void _renderBorder(
     Canvas canvas,
     FusionRenderContext context,
-    Rect barRect,
+    RRect rRect,
     FusionStackedBarSeries series,
-    double borderRadius,
   ) {
     final borderPaint = context.getPaint(
       color: series.borderColor,
@@ -464,14 +474,10 @@ class FusionStackedBarSeriesRenderer {
       style: PaintingStyle.stroke,
     );
 
-    if (borderRadius > 0) {
-      final rRect = RRect.fromRectAndRadius(
-        barRect,
-        Radius.circular(borderRadius),
-      );
-      canvas.drawRRect(rRect, borderPaint);
+    if (rRect.isRect) {
+      canvas.drawRect(rRect.outerRect, borderPaint);
     } else {
-      canvas.drawRect(barRect, borderPaint);
+      canvas.drawRRect(rRect, borderPaint);
     }
 
     context.returnPaint(borderPaint);

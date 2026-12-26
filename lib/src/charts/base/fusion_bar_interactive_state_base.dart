@@ -27,7 +27,11 @@ abstract class FusionBarInteractiveStateBase<
     required this.series,
   });
 
-  final List<TSeries> series;
+  @override
+  bool isLiveMode = false;
+
+  /// The current series data. The chart updates it when its data changes.
+  List<TSeries> series;
 
   // ===========================================================================
   // ABSTRACT METHODS - Implement in subclasses

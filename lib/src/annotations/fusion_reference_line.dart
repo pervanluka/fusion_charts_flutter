@@ -8,6 +8,8 @@ import '../core/enums/fusion_label_position.dart';
 /// with an optional label badge. Commonly used for current price,
 /// target price, stop loss, or any reference value.
 ///
+/// Drawn on line and bar charts. Stacked bar charts do not draw annotations.
+///
 /// ```dart
 /// FusionReferenceLine(
 ///   value: 9642.24,
@@ -70,7 +72,8 @@ class FusionReferenceLine {
   final List<double>? lineDashPattern;
 
   /// Whether the line extends to the full chart width.
-  /// If false, the line only extends to the last data point X position.
+  ///
+  /// Currently has no effect: the line always spans the full chart width.
   final bool extendToEdge;
 
   // ==========================================================================
@@ -113,10 +116,14 @@ class FusionReferenceLine {
   // ==========================================================================
 
   /// Strategy for resolving overlap with data labels (max/min markers).
+  ///
+  /// Currently has no effect: labels and badges are always both drawn.
   final FusionAnnotationOverlapStrategy overlapStrategy;
 
   /// Threshold for detecting overlap as a fraction of the Y range.
   /// Values within this threshold of a data label are considered overlapping.
+  ///
+  /// Currently has no effect, see [overlapStrategy].
   final double overlapThreshold;
 
   // ==========================================================================

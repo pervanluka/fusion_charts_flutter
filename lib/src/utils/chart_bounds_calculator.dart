@@ -1,6 +1,10 @@
 // lib/src/utils/chart_bounds_calculator.dart
 
+import 'dart:math' as math;
+
 import '../configuration/fusion_axis_configuration.dart';
+import '../core/axis/datetime/fusion_datetime_axis.dart';
+import '../core/axis/numeric/fusion_numeric_axis.dart';
 import 'axis_calculator.dart';
 
 /// Centralized bounds calculation for all chart types.
@@ -59,16 +63,18 @@ class ChartBoundsCalculator {
     bool startFromZero = false,
   }) {
     final config = yAxisConfig ?? const FusionAxisConfiguration();
+    final configMin = _configuredMin(config);
+    final configMax = _configuredMax(config);
 
     // Use explicit bounds from configuration if both are provided
-    if (config.min != null && config.max != null) {
-      return (minY: config.min!, maxY: config.max!);
+    if (configMin != null && configMax != null) {
+      return (minY: configMin, maxY: configMax);
     }
 
     // Determine effective min based on data and startFromZero flag
     double effectiveMinY;
-    if (config.min != null) {
-      effectiveMinY = config.min!;
+    if (configMin != null) {
+      effectiveMinY = configMin;
     } else if (startFromZero && dataMinY >= 0) {
       effectiveMinY = 0.0;
     } else if (dataMinY >= 0) {
@@ -78,7 +84,7 @@ class ChartBoundsCalculator {
       effectiveMinY = dataMinY;
     }
 
-    final effectiveMaxY = config.max ?? dataMaxY;
+    final effectiveMaxY = configMax ?? dataMaxY;
 
     // Calculate nice interval
     final yInterval =
@@ -90,14 +96,23 @@ class ChartBoundsCalculator {
         );
 
     // Round to nice bounds
-    final minY = config.min ?? _roundDownToInterval(effectiveMinY, yInterval);
-    var maxY = config.max ?? _roundUpToInterval(effectiveMaxY, yInterval);
+    var minY = configMin ?? _roundDownToInterval(effectiveMinY, yInterval);
+    var maxY = configMax ?? _roundUpToInterval(effectiveMaxY, yInterval);
 
     // Ensure adequate headroom: if data max is too close to axis max,
     // add one more interval to prevent cramped appearance
     final headroom = maxY - dataMaxY;
-    if (headroom < yInterval * 0.15 && config.max == null) {
+    if (headroom < yInterval * 0.15 && configMax == null) {
       maxY += yInterval;
+    }
+
+    // Only one side is configured and all data lies beyond it
+    if (maxY <= minY) {
+      if (configMax == null) {
+        maxY = minY + yInterval;
+      } else {
+        minY = maxY - yInterval;
+      }
     }
 
     return (minY: minY, maxY: maxY);
@@ -126,20 +141,31 @@ class ChartBoundsCalculator {
     bool useNiceBounds = false,
   }) {
     final config = xAxisConfig ?? const FusionAxisConfiguration();
+    final configMin = _configuredMin(config);
+    final configMax = _configuredMax(config);
 
     // Use explicit bounds from configuration if provided
-    if (config.min != null && config.max != null) {
-      return (minX: config.min!, maxX: config.max!);
+    if (configMin != null && configMax != null) {
+      return (minX: configMin, maxX: configMax);
     }
 
     // For X-axis, default to exact data bounds
     if (!useNiceBounds) {
-      return (minX: config.min ?? dataMinX, maxX: config.max ?? dataMaxX);
+      final minX = configMin ?? dataMinX;
+      final maxX = configMax ?? dataMaxX;
+      if (maxX >= minX) return (minX: minX, maxX: maxX);
+
+      // Only one side is configured and all data lies beyond it: show an empty
+      // window as wide as the data
+      final span = math.max(dataMaxX - dataMinX, 1.0);
+      return configMax == null
+          ? (minX: minX, maxX: minX + span)
+          : (minX: maxX - span, maxX: maxX);
     }
 
     // If nice bounds requested, calculate similar to Y-axis
-    final effectiveMinX = config.min ?? dataMinX;
-    final effectiveMaxX = config.max ?? dataMaxX;
+    final effectiveMinX = configMin ?? dataMinX;
+    final effectiveMaxX = configMax ?? dataMaxX;
 
     final xInterval =
         config.interval ??
@@ -149,8 +175,8 @@ class ChartBoundsCalculator {
           config.desiredIntervals,
         );
 
-    final minX = config.min ?? _roundDownToInterval(effectiveMinX, xInterval);
-    final maxX = config.max ?? _roundUpToInterval(effectiveMaxX, xInterval);
+    final minX = configMin ?? _roundDownToInterval(effectiveMinX, xInterval);
+    final maxX = configMax ?? _roundUpToInterval(effectiveMaxX, xInterval);
 
     return (minX: minX, maxX: maxX);
   }
@@ -177,6 +203,26 @@ class ChartBoundsCalculator {
   // ==========================================================================
   // HELPER METHODS
   // ==========================================================================
+
+  /// Explicit minimum, from the configuration or else from its axis type.
+  static double? _configuredMin(FusionAxisConfiguration config) =>
+      config.min ??
+      switch (config.axisType) {
+        FusionNumericAxis(:final min) => min,
+        FusionDateTimeAxis(:final min) =>
+          min?.millisecondsSinceEpoch.toDouble(),
+        _ => null,
+      };
+
+  /// Explicit maximum, from the configuration or else from its axis type.
+  static double? _configuredMax(FusionAxisConfiguration config) =>
+      config.max ??
+      switch (config.axisType) {
+        FusionNumericAxis(:final max) => max,
+        FusionDateTimeAxis(:final max) =>
+          max?.millisecondsSinceEpoch.toDouble(),
+        _ => null,
+      };
 
   /// Rounds value down to nearest interval multiple.
   static double _roundDownToInterval(double value, double interval) {

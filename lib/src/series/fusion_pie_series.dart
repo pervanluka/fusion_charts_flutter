@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../data/fusion_pie_data_point.dart';
 import '../utils/fusion_color_palette.dart';
@@ -270,7 +271,7 @@ class FusionPieSeries {
 
   /// Color for the grouped "Other" slice.
   ///
-  /// Falls back to theme.gridColor if null.
+  /// Uses the automatic slice color if null.
   final Color? groupColor;
 
   // ===========================================================================
@@ -283,6 +284,9 @@ class FusionPieSeries {
   final PieSelectionMode selectionMode;
 
   /// Called when selection changes.
+  ///
+  /// Indices refer to [dataPoints], also when slices are sorted; the grouped
+  /// "Other" slice is reported as `-1`.
   final void Function(Set<int> selectedIndices)? onSelectionChanged;
 
   // ===========================================================================
@@ -489,14 +493,40 @@ class FusionPieSeries {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is FusionPieSeries &&
+        listEquals(other.dataPoints, dataPoints) &&
+        listEquals(other.colors, colors) &&
         other.name == name &&
-        other.dataPoints.length == dataPoints.length &&
         other.innerRadiusPercent == innerRadiusPercent &&
+        other.outerRadiusPercent == outerRadiusPercent &&
+        other.startAngle == startAngle &&
+        other.direction == direction &&
+        other.gapBetweenSlices == gapBetweenSlices &&
+        other.cornerRadius == cornerRadius &&
+        other.colorPalette == colorPalette &&
+        other.strokeWidth == strokeWidth &&
+        other.strokeColor == strokeColor &&
+        other.explodeAll == explodeAll &&
+        other.explodeOffset == explodeOffset &&
+        other.sortMode == sortMode &&
+        other.groupSmallSegments == groupSmallSegments &&
+        other.groupThreshold == groupThreshold &&
+        other.groupLabel == groupLabel &&
+        other.groupColor == groupColor &&
+        other.selectionMode == selectionMode &&
+        other.showLabels == showLabels &&
+        other.labelPosition == labelPosition &&
+        other.labelStyle == labelStyle &&
+        other.centerWidget == centerWidget &&
         other.visible == visible;
   }
 
   @override
-  int get hashCode => Object.hash(name, dataPoints.length, innerRadiusPercent);
+  int get hashCode => Object.hash(
+    name,
+    Object.hashAll(dataPoints),
+    innerRadiusPercent,
+    visible,
+  );
 
   @override
   String toString() => 'FusionPieSeries($name, ${dataPoints.length} slices)';

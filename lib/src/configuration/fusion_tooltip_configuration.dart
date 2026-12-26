@@ -201,12 +201,18 @@ class FusionTooltipBehavior {
   // ========================================================================
 
   /// Animation duration for show/hide
+  ///
+  /// Currently has no effect.
   final Duration animationDuration;
 
   /// Easing curve for enter animation
+  ///
+  /// Currently has no effect.
   final Curve animationCurve;
 
   /// Easing curve for exit animation
+  ///
+  /// Currently has no effect.
   final Curve exitAnimationCurve;
 
   // ========================================================================

@@ -113,11 +113,15 @@ class FusionStackedBarChartConfiguration extends FusionChartConfiguration {
 
   /// Ratio of bar width to available category space.
   ///
+  /// Currently has no effect. Set [FusionStackedBarSeries.barWidth] instead.
+  ///
   /// Range: 0.1 - 1.0
   /// Default: 0.8
   final double barWidthRatio;
 
   /// Border radius for the top corners of the stack.
+  ///
+  /// Currently has no effect. Set [FusionStackedBarSeries.borderRadius] instead.
   ///
   /// Only the top segment of each stack will have rounded corners.
   ///

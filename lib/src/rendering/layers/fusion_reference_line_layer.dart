@@ -1,9 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import '../../annotations/fusion_reference_line.dart';
 import '../../core/enums/fusion_label_position.dart';
-import '../../data/fusion_data_point.dart';
 import '../../series/series_with_data_points.dart';
 import '../engine/fusion_render_context.dart';
+import 'fusion_bar_series_renderer.dart';
 import 'fusion_render_layer.dart';
 
 /// Renders the dashed/solid lines for reference line annotations.
@@ -77,15 +79,18 @@ class FusionReferenceLineLayer extends FusionRenderLayer {
     final dy = end.dy - start.dy;
     final lineLength = (end - start).distance;
 
-    if (lineLength == 0 || dashArray.length < 2) return;
+    if (lineLength == 0) return;
 
-    final dashSum = dashArray[0] + dashArray[1];
-    final dashCount = (lineLength / dashSum).ceil();
+    // A pattern without length never advances: draw it solid.
+    if (!(dashArray.reduce((a, b) => a + b) > 0)) {
+      canvas.drawLine(start, end, paint);
+      return;
+    }
 
     double currentDistance = 0;
     bool drawDash = true;
 
-    for (int i = 0; i < dashCount * 2; i++) {
+    for (int i = 0; currentDistance < lineLength; i++) {
       final dashLength = dashArray[i % dashArray.length];
       final nextDistance = (currentDistance + dashLength).clamp(0.0, lineLength);
 
@@ -101,8 +106,6 @@ class FusionReferenceLineLayer extends FusionRenderLayer {
 
       currentDistance = nextDistance;
       drawDash = !drawDash;
-
-      if (currentDistance >= lineLength) break;
     }
   }
 
@@ -120,10 +123,14 @@ class FusionReferenceLineLabelLayer extends FusionRenderLayer {
   FusionReferenceLineLabelLayer({
     required this.annotations,
     this.allSeries = const [],
+    this.enableSideBySideSeriesPlacement = false,
   }) : super(name: 'referenceLineLabels', zIndex: 75);
 
   final List<FusionReferenceLine> annotations;
   final List<SeriesWithDataPoints> allSeries;
+
+  /// Whether bar series are drawn side by side (see `FusionSeriesLayer`).
+  final bool enableSideBySideSeriesPlacement;
 
   @override
   void paint(Canvas canvas, Size size, FusionRenderContext context) {
@@ -174,16 +181,26 @@ class FusionReferenceLineLabelLayer extends FusionRenderLayer {
     final radius = annotation.dotRadius;
 
     // Find the LAST data point that matches the annotation Y value
-    FusionDataPoint? lastMatch;
+    SeriesWithDataPoints? matchSeries;
+    var matchIndex = 0;
     for (final series in allSeries) {
       if (!series.visible) continue;
-      for (final point in series.dataPoints) {
-        if (point.y == annotation.value) lastMatch = point;
+      for (int i = 0; i < series.dataPoints.length; i++) {
+        if (series.dataPoints[i].y == annotation.value) {
+          matchSeries = series;
+          matchIndex = i;
+        }
       }
     }
-    if (lastMatch == null) return;
+    if (matchSeries == null) return;
 
-    final screenX = context.coordSystem.dataXToScreenX(lastMatch.x);
+    final screenX = const FusionBarSeriesRenderer().pointScreenX(
+      context,
+      allSeries,
+      matchSeries,
+      matchIndex,
+      enableSideBySideSeriesPlacement: enableSideBySideSeriesPlacement,
+    );
     if (screenX < chartArea.left || screenX > chartArea.right) return;
 
     final dotCenter = Offset(screenX, screenY);
@@ -256,7 +273,10 @@ class FusionReferenceLineLabelLayer extends FusionRenderLayer {
         badgeY = screenY - badgeHeight - 4;
     }
 
-    badgeY = badgeY.clamp(chartArea.top, chartArea.bottom - badgeHeight);
+    badgeY = badgeY.clamp(
+      chartArea.top,
+      math.max(chartArea.top, chartArea.bottom - badgeHeight),
+    );
 
     final badgeRect = Rect.fromLTWH(badgeX, badgeY, badgeWidth, badgeHeight);
     final bgColor = annotation.getEffectiveLabelBackgroundColor(context.theme.primaryColor);
@@ -273,6 +293,7 @@ class FusionReferenceLineLabelLayer extends FusionRenderLayer {
       canvas,
       Offset(badgeRect.left + padding.left, badgeRect.top + padding.top),
     );
+    textPainter.dispose();
 
     return badgeRect;
   }

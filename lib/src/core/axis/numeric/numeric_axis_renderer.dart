@@ -259,17 +259,21 @@ class NumericAxisRenderer extends FusionAxisRenderer {
   }
 
   int _calculateDecimalPlaces(double interval) {
-    if (interval >= 1) {
-      return 0;
-    } else if (interval >= 0.1) {
-      return 1;
-    } else if (interval >= 0.01) {
-      return 2;
-    } else if (interval >= 0.001) {
-      return 3;
-    } else {
-      return 4;
+    if (interval <= 0 || !interval.isFinite) return 0;
+
+    // Decimals of the interval's leading digit: 20 -> 0, 0.2 -> 1, 0.02 -> 2
+    final leading = interval >= 1
+        ? 0
+        : (-math.log(interval) / math.ln10 - _epsilon).ceil().clamp(1, 18);
+
+    // Up to two more when the interval needs them: 2.5 -> 1, 0.25 -> 2
+    for (int places = leading; places <= leading + 2; places++) {
+      final scaled = interval * math.pow(10.0, places);
+      if ((scaled - scaled.roundToDouble()).abs() <= scaled * 1e-9) {
+        return places;
+      }
     }
+    return leading;
   }
 
   // ==========================================================================
@@ -302,16 +306,11 @@ class NumericAxisRenderer extends FusionAxisRenderer {
         continue;
       }
 
-      final cleanValue = _cleanFloatingPoint(value, bounds.interval);
-      final text = _formatValue(cleanValue);
-      final position = _calculatePrecisePosition(cleanValue, bounds);
+      final text = _formatValue(value, bounds.interval);
+      final position = _calculatePrecisePosition(value, bounds);
 
       labels.add(
-        AxisLabel(
-          value: cleanValue,
-          text: text,
-          position: position.clamp(0.0, 1.0),
-        ),
+        AxisLabel(value: value, text: text, position: position.clamp(0.0, 1.0)),
       );
     }
 
@@ -331,7 +330,7 @@ class NumericAxisRenderer extends FusionAxisRenderer {
       if (currentValue > bounds.max + _epsilon) break;
 
       final cleanValue = _cleanFloatingPoint(currentValue, bounds.interval);
-      final text = _formatValue(cleanValue);
+      final text = _formatValue(cleanValue, bounds.interval);
       final position = _calculatePrecisePosition(cleanValue, bounds);
 
       labels.add(
@@ -367,38 +366,45 @@ class NumericAxisRenderer extends FusionAxisRenderer {
 
   double _cleanFloatingPoint(double value, double interval) {
     final decimalPlaces = _calculateDecimalPlaces(interval);
-    final multiplier = math.pow(10, decimalPlaces);
-    return (value * multiplier).roundToDouble() / multiplier;
+    final multiplier = math.pow(10.0, decimalPlaces);
+    // Adding 0.0 turns -0.0 into 0.0
+    return (value * multiplier).roundToDouble() / multiplier + 0.0;
   }
 
   // ==========================================================================
   // LABEL FORMATTING
   // ==========================================================================
 
-  String _formatValue(double value) {
+  String _formatValue(double value, double interval) {
     // Priority 1: Custom formatter from configuration or axis
     final formatter = _effectiveLabelFormatter;
     if (formatter != null) {
       return formatter(value);
     }
 
-    // Priority 2: Abbreviation (K, M, B)
-    if (configuration.useAbbreviation) {
-      return FusionDataFormatter.formatLargeNumber(
-        value,
-        decimals: _effectiveDecimalPlaces,
-      );
-    }
-
-    // Priority 3: Scientific notation
+    // Priority 2: Scientific notation (opt-in, so it wins over abbreviation)
     if (_effectiveUseScientificNotation) {
       if (value.abs() >= 1e6 || (value.abs() <= 1e-3 && value != 0)) {
         return value.toStringAsExponential(_effectiveDecimalPlaces);
       }
     }
 
-    // Default: Fixed decimal places
-    return value.toStringAsFixed(_effectiveDecimalPlaces);
+    // Priority 3: Abbreviation (K, M, B)
+    if (configuration.useAbbreviation && value.abs() >= 1000) {
+      return FusionDataFormatter.formatLargeNumber(
+        value,
+        decimals: _effectiveDecimalPlaces,
+      );
+    }
+
+    // Default: Fixed decimal places, enough to tell neighbouring ticks apart
+    final text = value.toStringAsFixed(
+      math.max(_effectiveDecimalPlaces, _calculateDecimalPlaces(interval)),
+    );
+    if (!configuration.useAbbreviation || !text.contains('.')) return text;
+
+    // Abbreviated axes show "20", not "20.00"
+    return text.replaceAll(RegExp(r'\.?0+$'), '');
   }
 
   // ==========================================================================

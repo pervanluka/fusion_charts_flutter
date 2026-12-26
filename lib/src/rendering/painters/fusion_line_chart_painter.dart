@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/src/configuration/fusion_line_chart_configuration.dart';
 
+import '../../charts/base/fusion_series_data.dart';
 import '../../configuration/fusion_axis_configuration.dart';
 import '../../configuration/fusion_chart_configuration.dart';
 import '../../configuration/fusion_tooltip_configuration.dart';
@@ -188,6 +189,7 @@ class FusionLineChartPainter extends CustomPainter {
             tooltipData: tooltipData,
             tooltipBehavior: effectiveConfig.tooltipBehavior,
             allSeries: series.cast<SeriesWithDataPoints>(),
+            dataLabelsEnabled: effectiveConfig.enableDataLabels,
           ),
 
         // Layer 1001: Crosshair (if enabled and showing)
@@ -249,7 +251,11 @@ class FusionLineChartPainter extends CustomPainter {
 
   /// Calculates data bounds from all visible series.
   Rect _calculateDataBounds() {
-    final allPoints = series.where((s) => s.visible).expand((s) => s.dataPoints).toList();
+    final allPoints = series
+        .where((s) => s.visible)
+        .expand((s) => s.dataPoints)
+        .where(isFinitePoint)
+        .toList();
 
     if (allPoints.isEmpty) {
       return Rect.fromLTRB(0, 0, 10, 100);
@@ -272,8 +278,12 @@ class FusionLineChartPainter extends CustomPainter {
     return oldDelegate.series != series ||
         oldDelegate.animationProgress != animationProgress ||
         oldDelegate.theme != theme ||
+        oldDelegate.config != config ||
+        oldDelegate.xAxis != xAxis ||
+        oldDelegate.yAxis != yAxis ||
         oldDelegate.tooltipData != tooltipData ||
         oldDelegate.crosshairPosition != crosshairPosition ||
+        oldDelegate.crosshairPoint != crosshairPoint ||
         oldDelegate.coordSystem != coordSystem;
   }
 

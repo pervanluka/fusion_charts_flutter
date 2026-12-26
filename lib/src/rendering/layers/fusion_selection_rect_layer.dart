@@ -167,6 +167,7 @@ class FusionSelectionRectLayer extends CustomPainter {
     final textY = rect.bottom + 4;
 
     textPainter.paint(canvas, Offset(textX, textY));
+    textPainter.dispose();
   }
 
   @override

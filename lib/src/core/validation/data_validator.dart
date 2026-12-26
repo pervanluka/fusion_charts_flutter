@@ -248,6 +248,18 @@ class DataValidator {
   ) {
     if (data.length < 2) return data;
 
+    // Points are expected one unit apart. On a long axis such as millisecond
+    // timestamps that would add millions of points, so use the usual gap there.
+    // shortcut: 10000 is a guess at "long", make it an option if someone needs it
+    var spacing = 1.0;
+    if (data.last.x - data.first.x > 10000) {
+      final gaps = [
+        for (int i = 1; i < data.length; i++) data[i].x - data[i - 1].x,
+      ]..sort();
+      spacing = gaps[gaps.length ~/ 2];
+      if (spacing <= 0) return data;
+    }
+
     final result = <FusionDataPoint>[];
 
     for (int i = 0; i < data.length - 1; i++) {
@@ -259,8 +271,8 @@ class DataValidator {
       final gap = next.x - current.x;
 
       // If gap is larger than expected, interpolate
-      if (gap > 1.5) {
-        final steps = gap.round();
+      if (gap > spacing * 1.5) {
+        final steps = (gap / spacing).round();
         for (int j = 1; j < steps; j++) {
           final t = j / steps;
           final interpolatedX = current.x + (gap * t);

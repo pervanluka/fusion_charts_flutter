@@ -77,11 +77,17 @@ class FusionDataFormatter {
         : value.toStringAsFixed(0);
 
     // Remove trailing zeros and decimal point if not needed
-    final clean = formatted
-        .replaceAll(RegExp(r'\.0+$'), '')
-        .replaceAll(RegExp(r'(\.\d*?)0+$'), r'$1');
+    var clean = formatted.contains('.')
+        ? formatted.replaceAll(RegExp(r'\.?0+$'), '')
+        : formatted;
 
-    return '${number < 0 ? '-' : ''}$clean$suffix';
+    // Rounding can reach the next unit: 999950 is "1M", not "1000K".
+    if (clean == '1000' && suffix != 'T') {
+      clean = '1';
+      suffix = const {'': 'K', 'K': 'M', 'M': 'B', 'B': 'T'}[suffix]!;
+    }
+
+    return '${number < 0 && clean != '0' ? '-' : ''}$clean$suffix';
   }
 
   /// Formats a number with thousand separators.
@@ -101,9 +107,10 @@ class FusionDataFormatter {
     final decPart = parts.length > 1 ? parts[1] : '';
 
     // Add thousand separators
+    final firstDigit = intPart.startsWith('-') ? 1 : 0;
     final buffer = StringBuffer();
     for (int i = 0; i < intPart.length; i++) {
-      if (i > 0 && (intPart.length - i) % 3 == 0) {
+      if (i > firstDigit && (intPart.length - i) % 3 == 0) {
         buffer.write(separator);
       }
       buffer.write(intPart[i]);
@@ -194,11 +201,12 @@ class FusionDataFormatter {
     String decimalSeparator = '.',
   }) {
     final abs = value.abs();
-    final formatted = formatWithThousands(
-      abs,
-      decimals: decimals,
-      separator: thousandSeparator,
-    ).replaceAll('.', decimalSeparator);
+    // One pass, so a '.' thousand separator is not taken for the decimal point.
+    final formatted = formatWithThousands(abs, decimals: decimals)
+        .replaceAllMapped(
+          RegExp('[,.]'),
+          (m) => m[0] == ',' ? thousandSeparator : decimalSeparator,
+        );
 
     final withSymbol = position == CurrencySymbolPosition.before
         ? '$symbol$formatted'
@@ -319,19 +327,21 @@ class FusionDataFormatter {
     final intPattern = parts[0];
     final decPattern = parts.length > 1 ? parts[1] : '';
 
-    final intPart = value.truncate().toString();
-    final decPart = decPattern.isNotEmpty
-        ? (value - value.truncate())
-              .toStringAsFixed(decPattern.length)
-              .substring(2)
-        : '';
+    final abs = value.abs();
+    final digits = decPattern.isNotEmpty
+        ? abs.toStringAsFixed(decPattern.length)
+        : abs.truncate().toString();
+    final digitParts = digits.split('.');
 
-    final formattedInt = intPart.padLeft(
+    final sign = value < 0 && digits.contains(RegExp('[1-9]')) ? '-' : '';
+    final formattedInt = digitParts[0].padLeft(
       intPattern.replaceAll('#', '').length,
       '0',
     );
 
-    return decPattern.isNotEmpty ? '$formattedInt.$decPart' : formattedInt;
+    return decPattern.isNotEmpty
+        ? '$sign$formattedInt.${digitParts[1]}'
+        : '$sign$formattedInt';
   }
 
   // ==========================================================================

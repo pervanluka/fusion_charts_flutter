@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../charts/base/fusion_series_data.dart';
 import '../data/fusion_data_point.dart';
 import '../series/fusion_bar_series.dart';
 import 'fusion_coordinate_system.dart';
@@ -70,6 +71,7 @@ class FusionBarHitTester {
         pointIndex++
       ) {
         final point = series.dataPoints[pointIndex];
+        if (!point.y.isFinite) continue;
 
         final barRect = _calculateBarRect(
           chartArea: chartArea,
@@ -134,6 +136,7 @@ class FusionBarHitTester {
         pointIndex++
       ) {
         final point = series.dataPoints[pointIndex];
+        if (!point.y.isFinite) continue;
 
         final barRect = _calculateBarRect(
           chartArea: chartArea,
@@ -176,7 +179,7 @@ class FusionBarHitTester {
     required bool enableSideBySideSeriesPlacement,
   }) {
     final firstSeries = visibleSeries.first;
-    final pointCount = firstSeries.dataPoints.length;
+    final pointCount = categoryPoints(visibleSeries).length;
 
     if (pointCount == 0) {
       return _BarLayout(

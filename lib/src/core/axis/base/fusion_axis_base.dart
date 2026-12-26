@@ -57,6 +57,8 @@ abstract class FusionAxisBase {
 
   /// Whether to position axis on opposite side.
   ///
+  /// Currently has no effect. Use [FusionAxisConfiguration.position] instead.
+  ///
   /// - X-axis: false = bottom, true = top
   /// - Y-axis: false = left, true = right
   ///
@@ -97,12 +99,13 @@ abstract class FusionAxisBase {
     return other is FusionAxisBase &&
         other.name == name &&
         other.title == title &&
+        other.titleStyle == titleStyle &&
         other.opposedPosition == opposedPosition &&
         other.isInversed == isInversed;
   }
 
   @override
   int get hashCode {
-    return Object.hash(name, title, opposedPosition, isInversed);
+    return Object.hash(name, title, titleStyle, opposedPosition, isInversed);
   }
 }

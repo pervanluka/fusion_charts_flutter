@@ -187,6 +187,8 @@ class FusionChartConfiguration {
 
   /// Whether to show the legend.
   ///
+  /// Currently has no effect on line and bar charts, only pie charts draw a legend.
+  ///
   /// Default: `true`
   final bool enableLegend;
 
@@ -322,6 +324,8 @@ class FusionChartConfiguration {
   @override
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
+    // `annotations` is left out on purpose: bar charts restart their entry
+    // animation when the config changes, and annotations repaint without that.
     return other is FusionChartConfiguration &&
         other.theme == theme &&
         other.tooltipBehavior == tooltipBehavior &&

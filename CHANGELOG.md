@@ -5,6 +5,94 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.0] - 2026-12-26
+
+A bug-fix release from a full audit of the package. No public API was removed
+or renamed. Charts that were drawn wrongly before will look different.
+
+### Added
+
+- The live streaming API (`FusionLiveChartController`, `LiveViewportMode`,
+  `RetentionPolicy`, ...) is now exported from
+  `package:fusion_charts_flutter/fusion_charts_flutter.dart`. Imports from
+  `src/live/` are no longer needed.
+
+### Behaviour changes to check when upgrading
+
+- **Pie callbacks** (`onSegmentTap`, `onSegmentLongPress`,
+  `onSelectionChanged`) report the index in `series.dataPoints`, also when
+  slices are sorted. The grouped "Other" slice is reported as `-1`, so check
+  for it before indexing `dataPoints`.
+- `onPointTap`, `onPointLongPress`, `onBarTap` and `onBarLongPress` were never
+  called before; they are now. With double-tap zoom enabled a tap is reported
+  after the double-tap timeout.
+- `FusionLiveChartController.getLatestPoint`, `getOldestPoint` and
+  `getDataRange` go by x-value instead of arrival order.
+- `min` and `max` set on `FusionNumericAxis` / `FusionDateTimeAxis` were ignored
+  by the chart range and are now applied.
+- `MarkerShape.x` draws a diagonal cross, as documented, instead of a star.
+- `FusionChartController.attach` and `detach` gained optional named parameters.
+  Classes that override them need to add those.
+
+### Fixed
+
+#### Crashes and hangs
+- Dash patterns without length (e.g. `[0, 0]`) froze the app.
+- Bar and stacked bar charts crashed when a series was empty, and bar charts
+  crashed when all values were negative.
+- NaN or infinite values could crash line, bar and stacked bar charts.
+- Setting only `min` or only `max` beyond the data crashed the chart.
+- Reference line labels crashed on very short charts.
+- Changing animation settings while the entry animation ran left a ticker
+  active when the chart was removed.
+- `FusionChartController` notified listeners during build.
+- `FusionChartErrorBoundary` kept handling errors after it was removed.
+
+#### Axes and formatting
+- Numeric labels showed `1$1K` instead of `1.5K`, repeated `0` and `1` on
+  fractional axes, and rounded ticks such as 2.5 to 3.
+- `useScientificNotation` had no effect while abbreviation was on.
+- Date labels no longer repeat, and intervals such as 10 days or 36 hours are
+  followed exactly.
+- `FusionDataFormatter`: thousands separators of negative numbers, European
+  currency separators, and rounding (`999950` is `1M`, not `1000K`).
+
+#### Line, bar and stacked bar charts
+- Parent rebuilds no longer reset zoom and tooltip or replay the bar entry
+  animation; changes to `config` and axes now take effect.
+- Double-tap zoom works; bar charts can be panned while zoom is enabled; zoom
+  buttons respect `zoomMode`; `animateZoom: false` repaints.
+- Negative bars and negative stacked segments are drawn.
+- Series of different lengths show all their bars; hidden stacked series no
+  longer affect the scale; bar series that compare equal are drawn once.
+- Markers on the last point and on the axis minimum are drawn, and
+  `MarkerShape.cross` is visible.
+- Bar data labels and reference line dots sit on their own bar.
+- `annotations` are drawn on bar charts with a plain `FusionChartConfiguration`.
+- Grids with more than 100 lines cover the whole chart.
+
+#### Pie and donut charts
+- New values, configuration and callbacks take effect after a rebuild.
+- Counter-clockwise pies no longer overlap; left and top legends no longer push
+  the pie out of its area.
+- Sorted slices keep their own colour; exploding on selection or hover works.
+- `onSegmentTap` and selection work in every tooltip activation mode.
+- Slice options `visible` and `enabled` are respected.
+
+#### Live charts
+- The Y axis follows the data; the viewport is applied on the first frame and
+  survives parent rebuilds; `pause()` and `resume()` affect the chart.
+- Duration-based retention keeps the full window instead of 10,000 points, and
+  changing `retentionPolicy` takes effect.
+- `OutOfOrderBehavior.autoSort` sorts, and `DownsampledPolicy` downsamples
+  streamed data.
+- Live bar charts show tooltips and support time-based viewports.
+
+### Documentation
+
+- Corrected README examples that did not compile, and marked options that
+  currently have no effect.
+
 ## [1.2.2] - 2026-05-13
 
 ### Fixed

@@ -21,7 +21,7 @@ class FusionBarInteractiveState
     this.enableSideBySideSeriesPlacement = true,
   });
 
-  final bool enableSideBySideSeriesPlacement;
+  bool enableSideBySideSeriesPlacement;
   final FusionBarHitTester _hitTester = const FusionBarHitTester();
 
   // Crosshair point state (bar charts track this for label display)
@@ -42,6 +42,14 @@ class FusionBarInteractiveState
       coordSystem: coordSystem,
       enableSideBySideSeriesPlacement: enableSideBySideSeriesPlacement,
     );
+  }
+
+  @override
+  ({FusionDataPoint point, String seriesName})? findTappedPoint(
+    Offset position,
+  ) {
+    final hit = performHitTest(position);
+    return hit == null ? null : (point: hit.point, seriesName: hit.seriesName);
   }
 
   @override

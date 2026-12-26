@@ -251,6 +251,7 @@ class FusionNumericAxis extends FusionAxisBase {
     return other is FusionNumericAxis &&
         other.name == name &&
         other.title == title &&
+        other.titleStyle == titleStyle &&
         other.opposedPosition == opposedPosition &&
         other.isInversed == isInversed &&
         other.min == min &&
@@ -259,6 +260,8 @@ class FusionNumericAxis extends FusionAxisBase {
         other.desiredIntervals == desiredIntervals &&
         other.decimalPlaces == decimalPlaces &&
         other.useScientificNotation == useScientificNotation &&
+        other.labelFormatter == labelFormatter &&
+        other.labelAlignment == labelAlignment &&
         other.rangePadding == rangePadding;
   }
 
@@ -267,6 +270,7 @@ class FusionNumericAxis extends FusionAxisBase {
     return Object.hash(
       name,
       title,
+      titleStyle,
       opposedPosition,
       isInversed,
       min,
@@ -275,6 +279,8 @@ class FusionNumericAxis extends FusionAxisBase {
       desiredIntervals,
       decimalPlaces,
       useScientificNotation,
+      labelFormatter,
+      labelAlignment,
       rangePadding,
     );
   }

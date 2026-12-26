@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/fusion_charts_flutter.dart';
 
+import '../../charts/base/fusion_series_data.dart';
 import '../engine/fusion_paint_pool.dart';
 import '../engine/fusion_render_context.dart';
 import '../engine/fusion_render_pipeline.dart';
@@ -182,13 +183,17 @@ class FusionBarChartPainter extends CustomPainter {
 
         // Layer 70: Data Labels (if enabled)
         if (effectiveConfig.enableDataLabels)
-          FusionDataLabelLayer(series: series.cast<SeriesWithDataPoints>()),
+          FusionDataLabelLayer(
+            series: series.cast<SeriesWithDataPoints>(),
+            enableSideBySideSeriesPlacement: enableSideBySide,
+          ),
 
         // Layer 75: Reference line label badges (above data labels)
         if (effectiveConfig.annotations.isNotEmpty)
           FusionReferenceLineLabelLayer(
             annotations: effectiveConfig.annotations,
             allSeries: series.cast<SeriesWithDataPoints>(),
+            enableSideBySideSeriesPlacement: enableSideBySide,
           ),
 
         // Layer 90: Axes (if enabled)
@@ -204,6 +209,7 @@ class FusionBarChartPainter extends CustomPainter {
             tooltipData: tooltipData,
             tooltipBehavior: effectiveConfig.tooltipBehavior,
             allSeries: series.cast<SeriesWithDataPoints>(),
+            dataLabelsEnabled: effectiveConfig.enableDataLabels,
           ),
 
         // Layer 1001: Crosshair (if showing)
@@ -261,19 +267,10 @@ class FusionBarChartPainter extends CustomPainter {
     }
 
     // 2. Auto-detect for bar charts
-    if (series.isEmpty) return const FusionNumericAxis();
-
     // For bar charts, X-axis is always category-based
     // Labels come from: point.label > point.x.toString()
-    final categories = series.first.dataPoints.map((p) {
-      if (p.label != null && p.label!.isNotEmpty) {
-        return p.label!;
-      }
-      // Use x value as label (format nicely)
-      return p.x == p.x.roundToDouble()
-          ? p.x.round().toString()
-          : p.x.toString();
-    }).toList();
+    final categories = categoryLabels(series);
+    if (categories.isEmpty) return const FusionNumericAxis();
 
     return FusionCategoryAxis(categories: categories);
   }
@@ -309,15 +306,14 @@ class FusionBarChartPainter extends CustomPainter {
 
     // For bar charts, X bounds should include half-bar padding
     // This centers bars within their grid cells
-    final pointCount = series.first.dataPoints.length;
+    final pointCount = categoryPoints(series).length;
     const minX = -0.5; // Half bar width before first bar
     final maxX = pointCount - 0.5; // Half bar width after last bar
 
-    // For bars, we want to start at 0 (baseline)
-    const minY = 0.0;
-    final maxY = allPoints.map((p) => p.y).reduce((a, b) => a > b ? a : b);
+    // For bars, the range always includes 0 (baseline)
+    final yRange = barValueRange(series);
 
-    return Rect.fromLTRB(minX, minY, maxX, maxY);
+    return Rect.fromLTRB(minX, yRange.min, maxX, yRange.max);
   }
 
   // ==========================================================================
@@ -329,8 +325,12 @@ class FusionBarChartPainter extends CustomPainter {
     return oldDelegate.series != series ||
         oldDelegate.animationProgress != animationProgress ||
         oldDelegate.theme != theme ||
+        oldDelegate.config != config ||
+        oldDelegate.xAxis != xAxis ||
+        oldDelegate.yAxis != yAxis ||
         oldDelegate.tooltipData != tooltipData ||
         oldDelegate.crosshairPosition != crosshairPosition ||
+        oldDelegate.crosshairPoint != crosshairPoint ||
         oldDelegate.coordSystem != coordSystem;
   }
 

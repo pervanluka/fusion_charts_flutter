@@ -249,6 +249,9 @@ export 'src/data/fusion_line_chart_data.dart';
 /// Pie data point.
 export 'src/data/fusion_pie_data_point.dart';
 
+/// Live streaming: controller, viewport modes and retention policies.
+export 'src/live/live.dart';
+
 /// Coordinate transformation system.
 export 'src/rendering/fusion_coordinate_system.dart';
 
@@ -320,7 +323,7 @@ export 'src/widgets/fusion_zoom_controls.dart';
 // ============================================================================
 
 /// Current version of fusion_charts_flutter.
-const String fusionChartsVersion = '1.2.0';
+const String fusionChartsVersion = '1.3.0';
 
 /// Library name.
 const String fusionChartsName = 'fusion_charts_flutter';

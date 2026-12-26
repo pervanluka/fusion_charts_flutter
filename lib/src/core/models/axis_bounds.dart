@@ -143,17 +143,19 @@ class AxisBounds {
   /// Returns a list of tick positions from min to max at intervals.
   List<double> get majorTicks {
     final ticks = <double>[];
+    if (interval <= 0) return ticks;
 
     // Start from a nice round number
-    var current = (min / interval).floor() * interval;
+    final start = (min / interval).floorToDouble() * interval;
+    // Small epsilon for floating point
+    final end = max + interval * 1e-4;
 
-    // Generate ticks
-    while (current <= max * 1.0001) {
-      // Small epsilon for floating point
+    // Step by index: adding the interval may not change a very large value
+    for (int i = 0; start + interval * i <= end; i++) {
+      final current = start + interval * i;
       if (current >= min) {
         ticks.add(current);
       }
-      current += interval;
     }
 
     return ticks;
@@ -161,16 +163,16 @@ class AxisBounds {
 
   /// Gets all minor tick values.
   List<double> get minorTicks {
-    if (minorTickInterval == null) return [];
+    final minorInterval = minorTickInterval;
+    if (minorInterval == null || minorInterval <= 0) return [];
 
     final ticks = <double>[];
     final majorTickValues = majorTicks;
 
     for (int i = 0; i < majorTickValues.length - 1; i++) {
-      var current = majorTickValues[i] + minorTickInterval!;
-      while (current < majorTickValues[i + 1]) {
-        ticks.add(current);
-        current += minorTickInterval!;
+      final start = majorTickValues[i];
+      for (int j = 1; start + minorInterval * j < majorTickValues[i + 1]; j++) {
+        ticks.add(start + minorInterval * j);
       }
     }
 

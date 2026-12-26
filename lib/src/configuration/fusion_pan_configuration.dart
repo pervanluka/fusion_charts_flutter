@@ -20,15 +20,23 @@ class FusionPanConfiguration {
   final FusionPanMode panMode;
 
   /// Enable inertia/momentum scrolling.
+  ///
+  /// Currently has no effect.
   final bool enableInertia;
 
   /// Duration of inertia animation.
+  ///
+  /// Currently has no effect.
   final Duration inertiaDuration;
 
   /// Inertia decay rate (0-1, higher = longer momentum).
+  ///
+  /// Currently has no effect.
   final double inertiaDecay;
 
   /// Behavior when panning reaches edge.
+  ///
+  /// Currently has no effect.
   final FusionPanEdgeBehavior edgeBehavior;
 
   // ==========================================================================
@@ -108,19 +116,19 @@ FusionPanConfiguration Guide
 
 ## Pan Mode
 - FusionPanMode.both (default): Pan in any direction
-- FusionPanMode.horizontal: Only pan horizontally
-- FusionPanMode.vertical: Only pan vertically
+- FusionPanMode.x: Only pan horizontally
+- FusionPanMode.y: Only pan vertically
 - FusionPanMode.none: Disable panning
 
-## Inertia (Momentum Scrolling)
+## Inertia (Momentum Scrolling, currently has no effect)
 - enableInertia: Enable momentum after releasing
 - inertiaDuration: How long inertia animation lasts
 - inertiaDecay: Rate of slowdown (0-1, higher = longer momentum)
 
-## Edge Behavior
+## Edge Behavior (currently has no effect)
 - FusionPanEdgeBehavior.bounce: Rubber band effect at edges
 - FusionPanEdgeBehavior.clamp: Hard stop at edges
-- FusionPanEdgeBehavior.infinite: Allow panning beyond data
+- FusionPanEdgeBehavior.free: Allow panning beyond data
 
 ## Recommended Configurations
 
@@ -136,7 +144,7 @@ FusionPanConfiguration(
 ### Time Series (Horizontal Only)
 ```dart
 FusionPanConfiguration(
-  panMode: FusionPanMode.horizontal,
+  panMode: FusionPanMode.x,
   enableInertia: true,
   inertiaDecay: 0.92,
 )

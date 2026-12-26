@@ -71,6 +71,8 @@ class FusionZoomConfiguration {
   final double zoomSpeed;
 
   /// Show zoom in/out buttons overlay.
+  ///
+  /// Currently has no effect. Place a [FusionZoomControls] widget yourself instead.
   final bool enableZoomControls;
 
   /// Which axes can be zoomed.
@@ -178,8 +180,8 @@ FusionZoomConfiguration Guide
 
 ## Zoom Mode
 - FusionZoomMode.both: Zoom both X and Y axes
-- FusionZoomMode.horizontal: Zoom X axis only
-- FusionZoomMode.vertical: Zoom Y axis only
+- FusionZoomMode.x: Zoom X axis only
+- FusionZoomMode.y: Zoom Y axis only
 
 ## Animation
 - animateZoom: Enable smooth zoom transitions
@@ -201,7 +203,7 @@ FusionZoomConfiguration(
 ### Financial Time Series
 ```dart
 FusionZoomConfiguration(
-  zoomMode: FusionZoomMode.horizontal,
+  zoomMode: FusionZoomMode.x,
   enableSelectionZoom: true,
   minZoomLevel: 1.0, // Don't zoom out
   maxZoomLevel: 20.0,

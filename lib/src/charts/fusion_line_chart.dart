@@ -16,6 +16,7 @@ import '../series/series_with_data_points.dart';
 import '../utils/chart_bounds_calculator.dart';
 import '../utils/fusion_margin_calculator.dart';
 import 'base/fusion_chart_header.dart';
+import 'base/fusion_series_data.dart';
 import 'fusion_interactive_chart.dart';
 
 class FusionLineChart extends StatefulWidget {
@@ -88,7 +89,7 @@ class FusionLineChart extends StatefulWidget {
 class _FusionLineChartState extends State<FusionLineChart>
     with TickerProviderStateMixin {
   late AnimationController _animationController;
-  late Animation<double> _animation;
+  late CurvedAnimation _animation;
   late FusionInteractiveChartState _interactiveState;
   final FusionPaintPool _paintPool = FusionPaintPool();
   final FusionShaderCache _shaderCache = FusionShaderCache();
@@ -101,6 +102,9 @@ class _FusionLineChartState extends State<FusionLineChart>
   /// Whether user has interacted (pausing auto-scroll).
   bool _userInteracted = false;
 
+  /// Last seen paused state of the live controller, to detect a resume.
+  bool _wasPaused = false;
+
   @override
   void initState() {
     super.initState();
@@ -111,14 +115,15 @@ class _FusionLineChartState extends State<FusionLineChart>
   }
 
   void _attachController() {
-    widget.controller?.attach(_interactiveState);
+    widget.controller?.attach(_interactiveState, deferNotification: true);
   }
 
-  void _detachController() {
-    widget.controller?.detach();
+  void _detachController(FusionChartController? controller) {
+    controller?.detach(state: _interactiveState, deferNotification: true);
   }
 
   void _attachLiveController() {
+    _wasPaused = widget.liveController?.isPaused ?? false;
     widget.liveController?.addListener(_onLiveDataChanged);
   }
 
@@ -127,6 +132,11 @@ class _FusionLineChartState extends State<FusionLineChart>
   }
 
   void _onLiveDataChanged() {
+    // Resuming hands control back from the user to auto-scroll
+    final isPaused = widget.liveController!.isPaused;
+    if (_wasPaused && !isPaused) _userInteracted = false;
+    _wasPaused = isPaused;
+
     // Invalidate cached series
     _liveSeries = null;
 
@@ -135,9 +145,7 @@ class _FusionLineChartState extends State<FusionLineChart>
     _interactiveState.series = effectiveSeries.cast<SeriesWithDataPoints>();
 
     // Update coordinate system for auto-scroll
-    if (widget.isLiveMode && !_userInteracted) {
-      _updateLiveViewport();
-    }
+    _updateLiveViewport();
 
     // Update live tooltip AFTER viewport is updated (requires correct coordinate system)
     _interactiveState.updateLiveTooltip();
@@ -172,9 +180,12 @@ class _FusionLineChartState extends State<FusionLineChart>
 
   /// Update viewport for live data auto-scroll.
   void _updateLiveViewport() {
-    if (!widget.isLiveMode || _coordSystem == null) return;
+    if (!widget.isLiveMode || _coordSystem == null || _userInteracted) return;
 
+    // While paused the view stays where it is
     final controller = widget.liveController!;
+    if (controller.isPaused && _interactiveState.hasLiveViewport) return;
+
     final viewportMode =
         widget.liveViewportMode ??
         const LiveViewportMode.autoScroll(
@@ -212,27 +223,25 @@ class _FusionLineChartState extends State<FusionLineChart>
         visiblePoints: final count,
         leadingPoints: final leading,
       ):
-        // Get all points to determine range
-        final allPoints = _effectiveSeries
-            .where((s) => s.visible)
-            .expand((s) => s.dataPoints)
-            .toList();
+        // Each series shows its own last N points
+        double? firstX;
+        for (final series in _effectiveSeries) {
+          if (!series.visible || series.dataPoints.length < 2) continue;
+          final xs = series.dataPoints.map((p) => p.x).toList()..sort();
+          final x = xs[(xs.length - count - leading).clamp(0, xs.length - 1)];
+          if (firstX == null || x < firstX) firstX = x;
+        }
 
-        if (allPoints.length < 2) return;
+        if (firstX == null) return;
 
-        // Sort by x and take last N points
-        allPoints.sort((a, b) => a.x.compareTo(b.x));
-        final startIndex = (allPoints.length - count - leading).clamp(
-          0,
-          allPoints.length - 1,
-        );
-        final minX = allPoints[startIndex].x;
+        final minX = firstX;
         final maxX = latestX;
 
         _interactiveState.setViewportRange(minX: minX, maxX: maxX);
 
       case FixedViewport(initialRange: final range):
-        if (range != null) {
+        // Only the initial range: afterwards the user is in control
+        if (range != null && !_interactiveState.hasLiveViewport) {
           _interactiveState.setViewportRange(minX: range.$1, maxX: range.$2);
         }
       // Fixed viewport doesn't auto-scroll
@@ -241,8 +250,6 @@ class _FusionLineChartState extends State<FusionLineChart>
         visibleDuration: final duration,
         leadingPadding: final leading,
       ):
-        if (_userInteracted) return; // User has taken control
-
         final visibleMs = duration.inMilliseconds.toDouble();
         final leadingMs = leading.inMilliseconds.toDouble();
 
@@ -316,6 +323,7 @@ class _FusionLineChartState extends State<FusionLineChart>
     final allPoints = effectiveSeries
         .where((s) => s.visible)
         .expand((s) => s.dataPoints)
+        .where(isFinitePoint)
         .toList();
 
     double minX = 0;
@@ -371,14 +379,14 @@ class _FusionLineChartState extends State<FusionLineChart>
       series: effectiveSeries.cast<SeriesWithDataPoints>(),
       isLiveMode: widget.isLiveMode,
     );
-    _interactiveState.initialize();
-    _interactiveState.addListener(_onInteractionChanged);
+    _interactiveState
+      ..onPointTap = widget.onPointTap
+      ..onPointLongPress = widget.onPointLongPress
+      ..initialize()
+      ..addListener(_onInteractionChanged);
 
-    // Reset live viewport flag to ensure first setViewportRange() can properly
-    // initialize the coordinate system (avoids stale placeholder bounds)
-    if (widget.isLiveMode) {
-      _interactiveState.resetLiveViewport();
-    }
+    // Data may have been streamed before the chart was mounted
+    _updateLiveViewport();
   }
 
   void _onInteractionChanged() {
@@ -388,7 +396,8 @@ class _FusionLineChartState extends State<FusionLineChart>
       final viewportMode = widget.liveViewportMode;
       if (viewportMode is AutoScrollUntilInteractionViewport) {
         // Check if this is a zoom/pan interaction (not just tooltip/crosshair)
-        if (_interactiveState.isInteracting) {
+        if (_interactiveState.isInteracting ||
+            _interactiveState.hasActiveZoom) {
           _userInteracted = true;
         }
       }
@@ -408,55 +417,66 @@ class _FusionLineChartState extends State<FusionLineChart>
     // Handle live controller changes
     if (widget.liveController != oldWidget.liveController) {
       oldWidget.liveController?.removeListener(_onLiveDataChanged);
-      widget.liveController?.addListener(_onLiveDataChanged);
-      _liveSeries = null; // Invalidate cache
-      _userInteracted = false; // Reset user interaction state
-
-      // Reset live viewport so new controller can set proper bounds
-      if (widget.isLiveMode) {
-        _interactiveState.resetLiveViewport();
-      }
+      _attachLiveController();
+    }
+    if (widget.liveController != oldWidget.liveController ||
+        widget.liveViewportMode != oldWidget.liveViewportMode) {
+      _userInteracted = false;
+      // Let the new data source set its own viewport
+      _interactiveState.resetLiveViewport();
     }
 
-    if (widget.series != oldWidget.series) {
+    if (widget.series != oldWidget.series ||
+        widget.liveController != oldWidget.liveController) {
       _liveSeries = null; // Invalidate cache
+    }
+
+    final config = widget.config ?? const FusionChartConfiguration();
+    _interactiveState
+      ..config = config
+      ..isLiveMode = widget.isLiveMode
+      ..series = _effectiveSeries.cast<SeriesWithDataPoints>()
+      ..onPointTap = widget.onPointTap
+      ..onPointLongPress = widget.onPointLongPress;
+    _updateLiveViewport();
+
+    if (isAnimationConfigChange(widget.config, oldWidget.config)) {
+      _animation.dispose();
+      _animationController.dispose();
+      _initAnimation();
+    }
+
+    if (!widget.isLiveMode &&
+        widget.series != oldWidget.series &&
+        !hasSameSeriesData(widget.series, oldWidget.series)) {
+      // The shown values are outdated
+      _interactiveState
+        ..hideTooltip()
+        ..hideCrosshair();
 
       // Only re-run entry animation on significant data changes (e.g. time-range
       // switch). A bare reference change with effectively identical data — for
       // example a cache-aside cubit emitting cached then fresh values — should
       // repaint without restarting the entry animation from zero. Honor the
       // user's animation toggle: when disabled, never run the controller.
-      final config = widget.config ?? const FusionChartConfiguration();
-      if (!widget.isLiveMode &&
-          config.enableAnimation &&
+      if (config.enableAnimation &&
           _isSignificantSeriesChange(widget.series, oldWidget.series)) {
-        _animationController.reset();
-        _animationController.forward();
+        _animationController.forward(from: 0);
       }
-
-      // Update interactive state with new series
-      _detachController();
-      _interactiveState.dispose();
-      _initInteractiveState();
-      _attachController();
-    }
-
-    if (widget.config != oldWidget.config &&
-        _isAnimationConfigChange(widget.config, oldWidget.config)) {
-      _initAnimation();
     }
 
     // Handle controller changes
     if (widget.controller != oldWidget.controller) {
-      oldWidget.controller?.detach();
-      widget.controller?.attach(_interactiveState);
+      _detachController(oldWidget.controller);
+      _attachController();
     }
   }
 
   @override
   void dispose() {
-    _detachController();
+    _detachController(widget.controller);
     _detachLiveController();
+    _animation.dispose();
     _animationController.dispose();
     _interactiveState.dispose();
     super.dispose();
@@ -486,27 +506,16 @@ class _FusionLineChartState extends State<FusionLineChart>
     final countDelta = (nextPoints.length - prevCount).abs() / prevCount;
     if (countDelta > 0.1) return true;
 
-    final prevSpan = prevPoints.last.x - prevPoints.first.x;
+    final minDelta = (nextPoints.first.x - prevPoints.first.x).abs();
+    final maxDelta = (nextPoints.last.x - prevPoints.last.x).abs();
+    if (minDelta == 0 && maxDelta == 0) return false;
+
+    final prevSpan = (prevPoints.last.x - prevPoints.first.x).abs();
     if (prevSpan == 0) return true;
 
-    final minShift = (nextPoints.first.x - prevPoints.first.x).abs() / prevSpan;
-    final maxShift = (nextPoints.last.x - prevPoints.last.x).abs() / prevSpan;
+    final minShift = minDelta / prevSpan;
+    final maxShift = maxDelta / prevSpan;
     return minShift > 0.1 || maxShift > 0.1;
-  }
-
-  /// Returns true when the animation-relevant fields of the config changed.
-  /// Without this gate, wrappers that rebuild a fresh [FusionChartConfiguration]
-  /// every frame would re-init the animation controller on every parent
-  /// rebuild, restarting the entry animation each time.
-  bool _isAnimationConfigChange(
-    FusionChartConfiguration? next,
-    FusionChartConfiguration? prev,
-  ) {
-    final n = next ?? const FusionChartConfiguration();
-    final p = prev ?? const FusionChartConfiguration();
-    return n.enableAnimation != p.enableAnimation ||
-        n.effectiveAnimationDuration != p.effectiveAnimationDuration ||
-        n.effectiveAnimationCurve != p.effectiveAnimationCurve;
   }
 
   @override
@@ -623,6 +632,7 @@ class _FusionLineChartState extends State<FusionLineChart>
     final allPoints = effectiveSeries
         .where((s) => s.visible)
         .expand((s) => s.dataPoints)
+        .where(isFinitePoint)
         .toList();
 
     if (allPoints.isEmpty) return;

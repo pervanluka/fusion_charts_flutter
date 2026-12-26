@@ -110,6 +110,8 @@ class FusionBarChartConfiguration extends FusionChartConfiguration {
 
   /// Ratio of bar width to available category space.
   ///
+  /// Currently has no effect. Set [FusionBarSeries.barWidth] instead.
+  ///
   /// A value of 1.0 means bars take up all available space.
   /// A value of 0.5 means bars take up half the available space.
   ///
@@ -118,6 +120,8 @@ class FusionBarChartConfiguration extends FusionChartConfiguration {
   final double barWidthRatio;
 
   /// Spacing between bars in grouped mode.
+  ///
+  /// Currently has no effect. Set [FusionBarSeries.spacing] instead.
   ///
   /// Expressed as a ratio of the category width.
   /// Only applies when [enableSideBySideSeriesPlacement] is `true`.
@@ -128,12 +132,16 @@ class FusionBarChartConfiguration extends FusionChartConfiguration {
 
   /// Border radius for bar corners.
   ///
+  /// Currently has no effect. Set [FusionBarSeries.borderRadius] instead.
+  ///
   /// Creates rounded corners on bars.
   ///
   /// Default: 0.0 (sharp corners)
   final double borderRadius;
 
   /// Whether to show shadows under bars.
+  ///
+  /// Currently has no effect. Set [FusionBarSeries.showShadow] instead.
   ///
   /// Default: `false`
   final bool enableBarShadow;

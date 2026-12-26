@@ -50,7 +50,7 @@ class FusionStackedBarInteractiveState
     required this.isStacked100,
   });
 
-  final bool isStacked100;
+  bool isStacked100;
   final FusionStackedBarHitTester _hitTester =
       const FusionStackedBarHitTester();
 
@@ -69,6 +69,19 @@ class FusionStackedBarInteractiveState
       allSeries: series,
       coordSystem: coordSystem,
       isStacked100: isStacked100,
+    );
+  }
+
+  @override
+  ({FusionDataPoint point, String seriesName})? findTappedPoint(
+    Offset position,
+  ) {
+    final hit = performHitTest(position);
+    final point = hit?.hitPoint;
+    if (hit == null || point == null) return null;
+    return (
+      point: point,
+      seriesName: hit.segments[hit.hitSegmentIndex].seriesName,
     );
   }
 

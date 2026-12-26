@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/fusion_charts_flutter.dart';
 
+import '../../charts/base/fusion_series_data.dart';
 import '../../charts/fusion_stacked_bar_interactive_state.dart';
 import '../engine/fusion_paint_pool.dart';
 import '../engine/fusion_render_context.dart';
@@ -146,18 +147,9 @@ class FusionStackedBarChartPainter extends CustomPainter {
     }
 
     // 2. For stacked bar charts, X-axis is always category-based
-    if (series.isEmpty) return const FusionNumericAxis();
-
     // Labels come from: point.label > point.x.toString()
-    final categories = series.first.dataPoints.map((p) {
-      if (p.label != null && p.label!.isNotEmpty) {
-        return p.label!;
-      }
-      // Use x value as label (format nicely)
-      return p.x == p.x.roundToDouble()
-          ? p.x.round().toString()
-          : p.x.toString();
-    }).toList();
+    final categories = categoryLabels(series);
+    if (categories.isEmpty) return const FusionNumericAxis();
 
     return FusionCategoryAxis(categories: categories);
   }
@@ -181,36 +173,20 @@ class FusionStackedBarChartPainter extends CustomPainter {
   }
 
   Rect _calculateDataBounds() {
-    if (series.isEmpty) {
+    final pointCount = categoryPoints(series).length;
+    if (pointCount == 0) {
       return Rect.fromLTRB(0, 0, 10, 100);
     }
 
-    final pointCount = series.first.dataPoints.length;
     const minX = -0.5;
     final maxX = pointCount - 0.5;
-    const minY = 0.0;
-    final maxY = isStacked100 ? 100.0 : _calculateStackedMaxY();
+    final yRange = stackedValueRange(series);
 
-    return Rect.fromLTRB(minX, minY, maxX, maxY);
-  }
-
-  double _calculateStackedMaxY() {
-    if (series.isEmpty) return 100;
-
-    final pointCount = series.first.dataPoints.length;
-    double maxSum = 0;
-
-    for (int i = 0; i < pointCount; i++) {
-      double sum = 0;
-      for (final s in series) {
-        if (i < s.dataPoints.length) {
-          sum += s.dataPoints[i].y;
-        }
-      }
-      if (sum > maxSum) maxSum = sum;
+    if (isStacked100) {
+      return Rect.fromLTRB(minX, yRange.min < 0 ? -100 : 0, maxX, 100);
     }
-
-    return maxSum > 0 ? maxSum * 1.1 : 100;
+    final maxY = yRange.max > 0 || yRange.min < 0 ? yRange.max * 1.1 : 100.0;
+    return Rect.fromLTRB(minX, yRange.min * 1.1, maxX, maxY);
   }
 
   @override
@@ -218,8 +194,12 @@ class FusionStackedBarChartPainter extends CustomPainter {
     return oldDelegate.series != series ||
         oldDelegate.animationProgress != animationProgress ||
         oldDelegate.theme != theme ||
+        oldDelegate.config != config ||
+        oldDelegate.xAxis != xAxis ||
+        oldDelegate.yAxis != yAxis ||
         oldDelegate.stackedTooltipData != stackedTooltipData ||
         oldDelegate.crosshairPosition != crosshairPosition ||
+        oldDelegate.crosshairPoint != crosshairPoint ||
         oldDelegate.coordSystem != coordSystem ||
         oldDelegate.isStacked100 != isStacked100;
   }

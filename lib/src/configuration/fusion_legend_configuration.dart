@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 /// Controls appearance, position, and behavior of the chart legend
 /// that identifies different series.
 ///
+/// Currently has no effect: no chart accepts a legend configuration yet. Pie
+/// charts take their legend options from [FusionPieChartConfiguration].
+///
 /// ## Example
 ///
 /// ```dart

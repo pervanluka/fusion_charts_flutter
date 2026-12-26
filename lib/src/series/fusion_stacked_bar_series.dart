@@ -135,6 +135,9 @@ class FusionStackedBarSeries extends FusionSeries
   /// - `true`: Vertical stacked bars (column chart)
   /// - `false`: Horizontal stacked bars (bar chart)
   ///
+  /// Horizontal bars are not fully supported yet: the chart still builds
+  /// vertical axes, so bars can be misplaced or missing.
+  ///
   /// Default: `true`
   final bool isVertical;
 

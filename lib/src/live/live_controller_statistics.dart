@@ -137,23 +137,28 @@ class IngestRateTracker {
   }
 
   /// Get the current ingest rate in points per second.
-  double get rate {
-    if (_timestamps.isEmpty) return 0;
+  double get rate => rateOver(window);
 
+  /// Get the ingest rate in points per second over the last [duration].
+  ///
+  /// Only arrivals within [window] are remembered, so a longer [duration]
+  /// gives the same result as [window].
+  double rateOver(Duration duration) {
     final now = DateTime.now().millisecondsSinceEpoch;
     _pruneOld(now);
 
-    if (_timestamps.isEmpty) return 0;
+    final windowMs = duration.inMilliseconds;
+    final start = _timestamps.indexWhere((t) => t >= now - windowMs);
+    if (start < 0) return 0;
 
-    final windowMs = window.inMilliseconds;
-    final elapsed = now - _timestamps.first;
+    final elapsed = now - _timestamps[start];
 
     // Use the actual elapsed time or the window, whichever is smaller
     final effectiveWindow = elapsed < windowMs ? elapsed : windowMs;
 
     if (effectiveWindow <= 0) return 0;
 
-    return _timestamps.length / (effectiveWindow / 1000);
+    return (_timestamps.length - start) / (effectiveWindow / 1000);
   }
 
   void _pruneOld(int now) {

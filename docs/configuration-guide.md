@@ -83,13 +83,11 @@ Extends base with line-specific settings.
 
 ```dart
 FusionLineChartConfiguration(
-  lineWidth: 2.5,
   enableMarkers: true,
-  enableAreaFill: true,
-  areaFillOpacity: 0.2,
-  enableCurveSmoothing: true,
 )
 ```
+
+Line width, marker size, area fill and smoothing currently have no effect here. Set them on `FusionLineSeries`.
 
 ### FusionBarChartConfiguration
 
@@ -175,7 +173,7 @@ FusionPieChartConfiguration(
 | `interval` | `num?` | Auto | Manual tick interval |
 | `title` | `String?` | `null` | Axis title |
 | `labelFormatter` | `String Function(num)?` | `null` | Custom label text |
-| `labelGenerator` | `Function?` | `null` | Custom label generation |
+| `labelGenerator` | `List<double> Function(bounds, availableSize, isVertical)?` | `null` | Custom label positions |
 | `labelStyle` | `TextStyle?` | Theme | Label text style |
 | `labelRotation` | `double?` | `null` | Label rotation degrees |
 | `labelAlignment` | `LabelAlignment` | `center` | Label alignment |
@@ -216,7 +214,7 @@ FusionAxisConfiguration(
 
 // Date labels
 FusionAxisConfiguration(
-  labelGenerator: (value) {
+  labelFormatter: (value) {
     final date = DateTime.fromMillisecondsSinceEpoch(value.toInt());
     return '${date.month}/${date.day}';
   },
@@ -265,35 +263,33 @@ FusionAxisConfiguration(
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `format` | `String Function(FusionDataPoint)?` | Custom text formatter |
-| `builder` | `Widget Function(context, dataPoints)?` | Fully custom widget |
+| `format` | `String Function(FusionDataPoint, String seriesName)?` | Custom text formatter |
+| `builder` | `Widget Function(context, point, seriesName, seriesColor)?` | Fully custom widget |
 
 ```dart
 // Shared tooltip for multi-series
 FusionTooltipBehavior(
   shared: true,
-  activationMode: FusionTooltipActivationMode.tap,
+  activationMode: FusionTooltipActivationMode.singleTap,
   position: FusionTooltipPosition.top,
 )
 
 // Custom formatted tooltip
 FusionTooltipBehavior(
-  format: (point) => '${point.label}: \$${point.y.toStringAsFixed(2)}',
+  format: (point, seriesName) => '${point.label}: \$${point.y.toStringAsFixed(2)}',
 )
 
 // Fully custom widget
 FusionTooltipBehavior(
-  builder: (context, dataPoints) => Container(
+  builder: (context, point, seriesName, seriesColor) => Container(
     padding: EdgeInsets.all(8),
     decoration: BoxDecoration(
       color: Colors.black87,
       borderRadius: BorderRadius.circular(8),
     ),
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: dataPoints.map((p) =>
-        Text('${p.label}: ${p.y}', style: TextStyle(color: Colors.white)),
-      ).toList(),
+    child: Text(
+      '$seriesName: ${point.y}',
+      style: TextStyle(color: seriesColor),
     ),
   ),
 )
@@ -309,14 +305,14 @@ FusionTooltipBehavior(
 |-------|------|---------|
 | `lineColor` | `Color?` | Theme |
 | `lineWidth` | `double` | Theme |
-| `dashArray` | `List<double>?` | `null` |
+| `lineDashArray` | `List<double>?` | `null` |
 | `showLabel` | `bool` | `true` |
-| `labelStyle` | `TextStyle?` | Theme |
-| `activationMode` | `FusionTooltipActivationMode` | `auto` |
+| `labelTextStyle` | `TextStyle?` | Theme |
+| `activationMode` | `FusionCrosshairActivationMode` (no effect) | `longPress` |
 | `dismissStrategy` | `FusionDismissStrategy` | `onRelease` |
 | `xLabelFormatter` | `FusionCrosshairLabelFormatter?` | `null` |
 | `yLabelFormatter` | `FusionCrosshairLabelFormatter?` | `null` |
-| `labelBuilder` | `FusionCrosshairLabelBuilder?` | `null` |
+| `labelBuilder` | `FusionCrosshairLabelBuilder?` (no effect) | `null` |
 
 **Type aliases:**
 - `FusionCrosshairLabelFormatter` = `String Function(double value, FusionDataPoint? point)`
@@ -324,7 +320,7 @@ FusionTooltipBehavior(
 
 ```dart
 FusionCrosshairConfiguration(
-  dashArray: [5, 3],
+  lineDashArray: [5, 3],
   xLabelFormatter: (value, point) {
     final date = DateTime.fromMillisecondsSinceEpoch(value.toInt());
     return '${date.hour}:${date.minute}:${date.second}';
@@ -352,7 +348,7 @@ Zoom must be enabled with `enableZoom: true` on the base configuration.
 | `minZoomLevel` | `double` | `0.5` | Min zoom (must be > 0) |
 | `maxZoomLevel` | `double` | `5.0` | Max zoom (must be >= min) |
 | `zoomSpeed` | `double` | `1.0` | Zoom speed multiplier |
-| `enableZoomControls` | `bool` | `false` | Show on-screen zoom buttons |
+| `enableZoomControls` | `bool` | `false` | Currently has no effect, use the `FusionZoomControls` widget |
 | `animateZoom` | `bool` | `true` | Animate zoom transitions |
 | `zoomAnimationDuration` | `Duration` | `300ms` | Zoom animation duration |
 | `zoomAnimationCurve` | `Curve` | `easeInOut` | Zoom animation curve |
@@ -382,7 +378,9 @@ Panning must be enabled with `enablePanning: true` on the base configuration.
 | `inertiaDecay` | `double` | `0.95` | Decay rate (0-1, higher = longer) |
 | `edgeBehavior` | `FusionPanEdgeBehavior` | `bounce` | Edge behavior |
 
-**Edge behaviors:** `stop` (hard stop at boundary), `bounce` (overscroll and snap back), `continuous` (wrap around).
+**Edge behaviors:** `clamp` (hard stop at boundary), `bounce` (overscroll and snap back), `free` (no limit).
+
+The inertia options and `edgeBehavior` currently have no effect.
 
 ```dart
 FusionPanConfiguration(
@@ -397,6 +395,8 @@ FusionPanConfiguration(
 ## Legend Configuration
 
 **Source:** `lib/src/configuration/fusion_legend_configuration.dart` (298 LOC)
+
+Currently has no effect: no chart accepts a legend configuration yet.
 
 | Field | Type | Default |
 |-------|------|---------|
@@ -611,7 +611,7 @@ FusionLineChartConfiguration(
   enableCrosshair: true,
   tooltipBehavior: FusionTooltipBehavior(shared: true),
   crosshairBehavior: FusionCrosshairConfiguration(
-    dashArray: [5, 3],
+    lineDashArray: [5, 3],
     xLabelFormatter: (value, point) => formatDate(value),
   ),
 )

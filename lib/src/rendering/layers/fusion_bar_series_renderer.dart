@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../data/fusion_data_point.dart';
 import '../../series/fusion_bar_series.dart';
+import '../../series/series_with_data_points.dart';
 import '../engine/fusion_render_context.dart';
 
 /// Dedicated renderer for bar series with proper category positioning.
@@ -79,6 +82,41 @@ class FusionBarSeriesRenderer {
     }
   }
 
+  /// Screen X of a data point: the centre of its bar for vertical bar series
+  /// (which are placed by index), the X value's position for everything else.
+  double pointScreenX(
+    FusionRenderContext context,
+    List<SeriesWithDataPoints> allSeries,
+    SeriesWithDataPoints series,
+    int pointIndex, {
+    required bool enableSideBySideSeriesPlacement,
+  }) {
+    final point = series.dataPoints[pointIndex];
+    if (series is! FusionBarSeries || !series.isVertical) {
+      return context.dataXToScreenX(point.x);
+    }
+
+    final visibleSeries = allSeries
+        .whereType<FusionBarSeries>()
+        .where((s) => s.visible)
+        .toList();
+    return _calculateVerticalBarRect(
+      chartArea: context.chartArea,
+      context: context,
+      point: point,
+      pointIndex: pointIndex,
+      // Series equality ignores the data, so compare by identity.
+      seriesIndex: visibleSeries.indexWhere((s) => identical(s, series)),
+      totalSeriesCount: visibleSeries.length,
+      layout: _calculateBarLayout(
+        context,
+        visibleSeries,
+        enableSideBySideSeriesPlacement: enableSideBySideSeriesPlacement,
+      ),
+      animationProgress: 1.0,
+    ).center.dx;
+  }
+
   /// Calculates layout metrics for bar positioning.
   _BarLayout _calculateBarLayout(
     FusionRenderContext context,
@@ -90,7 +128,9 @@ class FusionBarSeriesRenderer {
     // Determine if this is a category or numeric X-axis
     // For bars, we typically use category positioning
     final firstSeries = visibleSeries.first;
-    final pointCount = firstSeries.dataPoints.length;
+    final pointCount = visibleSeries
+        .map((s) => s.dataPoints.length)
+        .reduce(math.max);
 
     if (pointCount == 0) {
       return _BarLayout(
@@ -445,6 +485,7 @@ class FusionBarSeriesRenderer {
       pointIndex++
     ) {
       final point = series.dataPoints[pointIndex];
+      if (!point.y.isFinite) continue;
 
       // Calculate bar rectangle
       final barRect = _calculateBarRect(

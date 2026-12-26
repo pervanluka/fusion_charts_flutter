@@ -308,16 +308,19 @@ class FusionInteractionHandler {
     double newXMax = currentXMax;
     double newYMin = currentYMin;
     double newYMax = currentYMax;
-    if (zoomConfig.zoomMode == FusionZoomMode.x ||
-        zoomConfig.zoomMode == FusionZoomMode.both) {
+    // A zero range (single point) has nothing to zoom and would divide by zero
+    if (currentXMax != currentXMin &&
+        (zoomConfig.zoomMode == FusionZoomMode.x ||
+            zoomConfig.zoomMode == FusionZoomMode.both)) {
       final xRange = (currentXMax - currentXMin) / scaleFactor;
       final xRatio = (focalDataX - currentXMin) / (currentXMax - currentXMin);
       newXMin = focalDataX - (xRange * xRatio);
       newXMax = focalDataX + (xRange * (1 - xRatio));
     }
 
-    if (zoomConfig.zoomMode == FusionZoomMode.y ||
-        zoomConfig.zoomMode == FusionZoomMode.both) {
+    if (currentYMax != currentYMin &&
+        (zoomConfig.zoomMode == FusionZoomMode.y ||
+            zoomConfig.zoomMode == FusionZoomMode.both)) {
       final yRange = (currentYMax - currentYMin) / scaleFactor;
       final yRatio = (focalDataY - currentYMin) / (currentYMax - currentYMin);
       newYMin = focalDataY - (yRange * yRatio);
@@ -328,6 +331,9 @@ class FusionInteractionHandler {
   }
 
   /// Constrains bounds using zoom configuration limits and pan boundaries.
+  ///
+  /// [zoomInXRange] is the X range the zoom-in limit is relative to. Defaults
+  /// to the data range.
   ({double xMin, double xMax, double yMin, double yMax}) constrainBounds(
     double xMin,
     double xMax,
@@ -336,8 +342,9 @@ class FusionInteractionHandler {
     double dataXMin,
     double dataXMax,
     double dataYMin,
-    double dataYMax,
-  ) {
+    double dataYMax, {
+    double? zoomInXRange,
+  }) {
     var bounds = (xMin: xMin, xMax: xMax, yMin: yMin, yMax: yMax);
 
     bounds = _constrainZoomLevels(
@@ -346,9 +353,10 @@ class FusionInteractionHandler {
       dataXMax,
       dataYMin,
       dataYMax,
+      zoomInXRange ?? dataXMax - dataXMin,
     );
 
-    bounds = _constrainPanBoundaries(
+    bounds = constrainPanBoundaries(
       bounds,
       dataXMin,
       dataXMax,
@@ -382,6 +390,7 @@ class FusionInteractionHandler {
     double dataXMax,
     double dataYMin,
     double dataYMax,
+    double zoomInXRange,
   ) {
     // Convert magnification factors to range multipliers
     // minZoomLevel=0.5 → maxZoomOut=2.0 (can see 2x the original range)
@@ -414,9 +423,9 @@ class FusionInteractionHandler {
       newYMax = center + halfRange;
     }
 
-    if (newXRange < originalXRange * minZoomIn) {
+    if (newXRange < zoomInXRange * minZoomIn) {
       final center = (newXMin + newXMax) / 2;
-      final halfRange = (originalXRange * minZoomIn) / 2;
+      final halfRange = (zoomInXRange * minZoomIn) / 2;
       newXMin = center - halfRange;
       newXMax = center + halfRange;
     }
@@ -470,8 +479,7 @@ class FusionInteractionHandler {
   ///
   /// When zoomed in (`constrainedXRange < maxPanXRange`):
   /// - `minXCenter < maxXCenter` → panning is allowed within this range
-  ({double xMin, double xMax, double yMin, double yMax})
-  _constrainPanBoundaries(
+  ({double xMin, double xMax, double yMin, double yMax}) constrainPanBoundaries(
     ({double xMin, double xMax, double yMin, double yMax}) bounds,
     double dataXMin,
     double dataXMax,

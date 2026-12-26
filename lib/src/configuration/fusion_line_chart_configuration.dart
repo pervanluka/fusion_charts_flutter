@@ -95,6 +95,8 @@ class FusionLineChartConfiguration extends FusionChartConfiguration {
 
   /// Width of the line stroke.
   ///
+  /// Currently has no effect. Set [FusionLineSeries.lineWidth] instead.
+  ///
   /// Range: 0.5 - 10.0
   /// Default: 2.0
   final double lineWidth;
@@ -108,6 +110,8 @@ class FusionLineChartConfiguration extends FusionChartConfiguration {
 
   /// Size of data point markers.
   ///
+  /// Currently has no effect. Set [FusionLineSeries.markerSize] instead.
+  ///
   /// Only applies when [enableMarkers] is `true`.
   ///
   /// Range: 2.0 - 20.0
@@ -116,12 +120,16 @@ class FusionLineChartConfiguration extends FusionChartConfiguration {
 
   /// Whether to fill the area below the line.
   ///
+  /// Currently has no effect. Set [FusionLineSeries.showArea] instead.
+  ///
   /// Creates an area chart effect.
   ///
   /// Default: `false`
   final bool enableAreaFill;
 
   /// Opacity of the area fill.
+  ///
+  /// Currently has no effect. Set [FusionLineSeries.areaOpacity] instead.
   ///
   /// Only applies when [enableAreaFill] is `true`.
   ///
@@ -131,6 +139,8 @@ class FusionLineChartConfiguration extends FusionChartConfiguration {
 
   /// Whether to apply curve smoothing (spline).
   ///
+  /// Currently has no effect. Set [FusionLineSeries.isCurved] instead.
+  ///
   /// When `true`, lines are rendered as smooth curves.
   /// When `false`, lines are straight between points.
   ///
@@ -138,6 +148,8 @@ class FusionLineChartConfiguration extends FusionChartConfiguration {
   final bool enableCurveSmoothing;
 
   /// Tension of the curve smoothing.
+  ///
+  /// Currently has no effect. Set [FusionLineSeries.smoothness] instead.
   ///
   /// Only applies when [enableCurveSmoothing] is `true`.
   /// Higher values create tighter curves.

@@ -42,10 +42,10 @@ class FusionShaderCache {
   final int maxCacheSize;
 
   /// Cached shaders mapped by cache key.
-  final Map<String, _CachedShader> _cache = {};
+  final Map<_ShaderKey, _CachedShader> _cache = {};
 
   /// Access order for LRU eviction.
-  final List<String> _accessOrder = [];
+  final List<_ShaderKey> _accessOrder = [];
 
   /// Statistics
   int _cacheHits = 0;
@@ -59,7 +59,7 @@ class FusionShaderCache {
   ///
   /// The shader is cached based on gradient properties and bounds.
   ui.Shader? getShader(Gradient gradient, Rect bounds) {
-    final key = _generateKey(gradient, bounds);
+    final key = (gradient, bounds);
 
     // Check cache
     if (_cache.containsKey(key)) {
@@ -111,64 +111,11 @@ class FusionShaderCache {
   }
 
   // ==========================================================================
-  // CACHE KEY GENERATION
-  // ==========================================================================
-
-  /// Generates a unique cache key for a gradient and bounds.
-  String _generateKey(Gradient gradient, Rect bounds) {
-    final buffer = StringBuffer();
-
-    // Gradient type
-    buffer.write(gradient.runtimeType.toString());
-    buffer.write('_');
-
-    // Common gradient properties
-    if (gradient is LinearGradient ||
-        gradient is RadialGradient ||
-        gradient is SweepGradient) {
-      // Colors
-      final colors = gradient.colors;
-      for (final color in colors) {
-        buffer.write(color.toARGB32());
-        buffer.write('_');
-      }
-
-      // Stops
-      final stops = gradient.stops;
-      if (stops != null) {
-        for (final stop in stops) {
-          buffer.write(stop.toStringAsFixed(2));
-          buffer.write('_');
-        }
-      }
-    }
-
-    // Gradient-specific properties
-    if (gradient is LinearGradient) {
-      buffer.write('${gradient.begin}_${gradient.end}_');
-    } else if (gradient is RadialGradient) {
-      buffer.write('${gradient.center}_${gradient.radius}_');
-    } else if (gradient is SweepGradient) {
-      buffer.write(
-        '${gradient.center}_${gradient.startAngle}_${gradient.endAngle}_',
-      );
-    }
-
-    // Bounds (rounded to avoid floating point issues)
-    buffer.write('${bounds.left.toStringAsFixed(0)}_');
-    buffer.write('${bounds.top.toStringAsFixed(0)}_');
-    buffer.write('${bounds.width.toStringAsFixed(0)}_');
-    buffer.write(bounds.height.toStringAsFixed(0));
-
-    return buffer.toString();
-  }
-
-  // ==========================================================================
   // LRU MANAGEMENT
   // ==========================================================================
 
   /// Updates access order for LRU.
-  void _updateAccessOrder(String key) {
+  void _updateAccessOrder(_ShaderKey key) {
     _accessOrder.remove(key);
     _accessOrder.add(key);
   }
@@ -196,7 +143,7 @@ class FusionShaderCache {
 
   /// Removes a specific shader from cache.
   void remove(Gradient gradient, Rect bounds) {
-    final key = _generateKey(gradient, bounds);
+    final key = (gradient, bounds);
     _cache.remove(key);
     _accessOrder.remove(key);
   }
@@ -212,7 +159,7 @@ class FusionShaderCache {
   /// Removes old cache entries.
   void removeOldEntries(Duration maxAge) {
     final now = DateTime.now();
-    final keysToRemove = <String>[];
+    final keysToRemove = <_ShaderKey>[];
 
     for (final entry in _cache.entries) {
       final age = now.difference(entry.value.createdAt);
@@ -254,7 +201,7 @@ class FusionShaderCache {
 
   /// Checks if shader is cached.
   bool contains(Gradient gradient, Rect bounds) {
-    final key = _generateKey(gradient, bounds);
+    final key = (gradient, bounds);
     return _cache.containsKey(key);
   }
 
@@ -279,6 +226,9 @@ class FusionShaderCache {
 // ==========================================================================
 // CACHED SHADER
 // ==========================================================================
+
+/// Everything that determines a shader; gradients compare by value.
+typedef _ShaderKey = (Gradient, Rect);
 
 /// Internal cached shader entry.
 class _CachedShader {

@@ -95,15 +95,19 @@ class FusionSeriesLayer extends FusionRenderLayer {
     }
 
     try {
+      var barsRendered = false;
+
       // Render each series based on its type
       for (final seriesData in series) {
-        if (!seriesData.visible || seriesData.dataPoints.isEmpty) continue;
+        if (!seriesData.visible) continue;
 
         // Type-based rendering dispatch
         if (seriesData is FusionLineSeries) {
           _renderLineSeries(canvas, context, seriesData);
-        } else if (seriesData is FusionBarSeries) {
-          _renderBarSeries(canvas, context, seriesData);
+        } else if (seriesData is FusionBarSeries && !barsRendered) {
+          // The renderer handles all bar series together for proper grouping
+          barsRendered = true;
+          _renderBarSeries(canvas, context);
         }
         // Future: Add more series types here
         // else if (seriesData is FusionAreaSeries) { ... }
@@ -265,27 +269,19 @@ class FusionSeriesLayer extends FusionRenderLayer {
   /// - Track bars
   /// - Proper spacing and alignment
   /// - Animation from baseline
-  void _renderBarSeries(
-    Canvas canvas,
-    FusionRenderContext context,
-    FusionBarSeries series,
-  ) {
+  void _renderBarSeries(Canvas canvas, FusionRenderContext context) {
     // Collect all visible bar series for grouped rendering
-    final allBarSeries = this.series
+    final allBarSeries = series
         .whereType<FusionBarSeries>()
         .where((s) => s.visible)
         .toList();
 
-    // Only render once (when processing the first bar series)
-    // The renderer handles all series together for proper grouping
-    if (allBarSeries.isNotEmpty && series == allBarSeries.first) {
-      _barRenderer.render(
-        canvas,
-        context,
-        allBarSeries,
-        enableSideBySideSeriesPlacement: enableSideBySideSeriesPlacement,
-      );
-    }
+    _barRenderer.render(
+      canvas,
+      context,
+      allBarSeries,
+      enableSideBySideSeriesPlacement: enableSideBySideSeriesPlacement,
+    );
   }
 
   // ==========================================================================
