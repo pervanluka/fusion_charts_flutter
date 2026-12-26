@@ -415,6 +415,8 @@ class FusionPathBuilder {
     if (dashArray.isEmpty || dashArray.length.isOdd) {
       return path;
     }
+    // A pattern without length never advances: treat it as solid.
+    if (!(dashArray.reduce((a, b) => a + b) > 0)) return path;
 
     final dashedPath = Path();
     final metrics = path.computeMetrics();

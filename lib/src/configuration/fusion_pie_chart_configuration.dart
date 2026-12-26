@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../series/fusion_pie_series.dart';
@@ -332,7 +333,7 @@ class FusionPieChartConfiguration extends FusionChartConfiguration {
   /// Label for grouped segments.
   final String groupLabel;
 
-  /// Color for grouped segment (falls back to theme.gridColor).
+  /// Color for grouped segment (uses the automatic slice color if null).
   final Color? groupColor;
 
   // ===========================================================================
@@ -409,6 +410,75 @@ class FusionPieChartConfiguration extends FusionChartConfiguration {
   /// Gets effective group label.
   String resolveGroupLabel(FusionPieSeries series) =>
       groupLabel != 'Other' ? groupLabel : series.groupLabel;
+
+  /// Pie-specific fields that take part in equality.
+  List<Object?> get _props => [
+    innerRadiusPercent,
+    outerRadiusPercent,
+    startAngle,
+    direction,
+    chartPadding,
+    labelPosition,
+    showLabels,
+    showPercentages,
+    showValues,
+    percentageThreshold,
+    labelConnectorLength,
+    labelConnectorWidth,
+    labelConnectorColor,
+    labelStyle,
+    labelFormatter,
+    showCenterLabel,
+    centerLabelText,
+    centerLabelStyle,
+    centerSubLabelText,
+    centerSubLabelStyle,
+    centerWidget,
+    animationType,
+    selectionMode,
+    selectedOpacity,
+    unselectedOpacity,
+    selectedScale,
+    enableHover,
+    hoverScale,
+    explodeOffset,
+    explodeOnSelection,
+    explodeOnHover,
+    legendPosition,
+    legendSpacing,
+    legendItemSpacing,
+    legendIconSize,
+    legendIconShape,
+    legendTextStyle,
+    legendValueTextStyle,
+    showLegendValues,
+    showLegendPercentages,
+    legendScrollable,
+    strokeWidth,
+    strokeColor,
+    enableShadow,
+    shadowColor,
+    shadowBlurRadius,
+    shadowOffset,
+    cornerRadius,
+    gapBetweenSlices,
+    sortMode,
+    groupSmallSegments,
+    groupThreshold,
+    groupLabel,
+    groupColor,
+  ];
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is FusionPieChartConfiguration &&
+        super == other &&
+        listEquals(other._props, _props);
+  }
+
+  @override
+  int get hashCode => Object.hash(super.hashCode, Object.hashAll(_props));
 }
 
 // =============================================================================

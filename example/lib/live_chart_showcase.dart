@@ -3,9 +3,6 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/fusion_charts_flutter.dart';
-import 'package:fusion_charts_flutter/src/live/fusion_live_chart_controller.dart';
-import 'package:fusion_charts_flutter/src/live/live_viewport_mode.dart';
-import 'package:fusion_charts_flutter/src/live/retention_policy.dart';
 
 /// Comprehensive showcase of live/real-time charting capabilities.
 ///

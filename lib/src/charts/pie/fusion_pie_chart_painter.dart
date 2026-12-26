@@ -144,8 +144,8 @@ class FusionPieChartPainter extends CustomPainter {
 
     for (int i = 0; i < segments.length; i++) {
       final segment = segments[i];
-      final isSelected = selectedIndices.contains(i);
-      final isHovered = hoveredIndex == i;
+      final isSelected = selectedIndices.contains(segment.originalIndex);
+      final isHovered = hoveredIndex == segment.originalIndex;
 
       // Calculate animated sweep angle
       final animatedSweep = _getAnimatedSweepAngle(segment);

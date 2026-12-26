@@ -152,6 +152,8 @@ class FusionCrosshairConfiguration {
   // ==========================================================================
 
   /// How the crosshair is activated.
+  ///
+  /// Currently has no effect.
   final FusionCrosshairActivationMode activationMode;
 
   // ==========================================================================
@@ -256,10 +258,12 @@ class FusionCrosshairConfiguration {
 
   /// Custom builder for crosshair labels.
   ///
+  /// Currently has no effect.
+  ///
   /// Provides complete control over label appearance.
   /// Return `null` to use the default label rendering.
   ///
-  /// When set, takes precedence over [xLabelFormatter] and [yLabelFormatter].
+  /// Meant to take precedence over [xLabelFormatter] and [yLabelFormatter].
   final FusionCrosshairLabelBuilder? labelBuilder;
 
   // ==========================================================================
@@ -267,12 +271,18 @@ class FusionCrosshairConfiguration {
   // ==========================================================================
 
   /// Animation duration for show/hide.
+  ///
+  /// Currently has no effect.
   final Duration animationDuration;
 
   /// Easing curve for enter animation.
+  ///
+  /// Currently has no effect.
   final Curve animationCurve;
 
   /// Easing curve for exit animation.
+  ///
+  /// Currently has no effect.
   final Curve exitAnimationCurve;
 
   // ==========================================================================
@@ -280,6 +290,8 @@ class FusionCrosshairConfiguration {
   // ==========================================================================
 
   /// Fade out crosshair during pan/zoom gestures.
+  ///
+  /// Currently has no effect.
   final bool fadeOutOnPanZoom;
 
   // ==========================================================================

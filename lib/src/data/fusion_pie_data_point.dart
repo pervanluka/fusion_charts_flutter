@@ -171,6 +171,9 @@ class FusionPieDataPoint {
   // ===========================================================================
 
   /// Called when this slice is tapped.
+  ///
+  /// `index` is the position in the series' data points, also when slices are
+  /// sorted or grouped.
   final void Function(FusionPieDataPoint point, int index)? onTap;
 
   /// Called when this slice is double-tapped.
@@ -264,7 +267,10 @@ class FusionPieDataPoint {
         other.borderColor == borderColor &&
         other.borderWidth == borderWidth &&
         other.cornerRadius == cornerRadius &&
+        other.shadow == shadow &&
         other.explode == explode &&
+        other.explodeOffset == explodeOffset &&
+        other.enabled == enabled &&
         other.visible == visible;
   }
 
@@ -277,7 +283,10 @@ class FusionPieDataPoint {
     borderColor,
     borderWidth,
     cornerRadius,
+    shadow,
     explode,
+    explodeOffset,
+    enabled,
     visible,
   );
 

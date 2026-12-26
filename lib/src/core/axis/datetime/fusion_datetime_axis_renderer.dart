@@ -121,7 +121,8 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
         : _calculateAutoIntervalWithUnit(rangeMs, _effectiveDesiredIntervals);
 
     _cachedIntervalUnit = intervalResult.unit;
-    _cachedFormat = axis.dateFormat ?? _selectDateFormat(rangeMs);
+    _cachedFormat =
+        axis.dateFormat ?? _selectDateFormat(rangeMs, intervalResult.unit);
 
     _cachedBounds = AxisBounds(
       min: minDate.millisecondsSinceEpoch.toDouble(),
@@ -186,18 +187,23 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
   }
 
   /// Detects the calendar unit from a millisecond interval.
+  ///
+  /// Years and months are used only when the interval is a whole number of them
+  /// (365-366 and about 30-31 days each), so 45 days is not turned into 2 months.
   _IntervalResult _detectIntervalUnit(double intervalMs) {
-    if (intervalMs >= _msPerYear * 0.9) {
+    final days = intervalMs / _msPerDay;
+    final years = (days / 365).round();
+    final months = (days / 30.4).round();
+
+    if (years > 0 && days >= years * 365 && days <= years * 366) {
       return _IntervalResult(intervalMs, _IntervalUnit.year);
-    } else if (intervalMs >= _msPerMonth * 0.9) {
+    } else if (months > 0 && days >= months * 30 - 2 && days <= months * 31) {
       return _IntervalResult(intervalMs, _IntervalUnit.month);
-    } else if (intervalMs >= _msPerWeek * 0.9) {
-      return _IntervalResult(intervalMs, _IntervalUnit.week);
-    } else if (intervalMs >= _msPerDay * 0.9) {
+    } else if (days >= 1 && days == days.roundToDouble()) {
       return _IntervalResult(intervalMs, _IntervalUnit.day);
-    } else if (intervalMs >= _msPerHour * 0.9) {
+    } else if (intervalMs >= _msPerHour) {
       return _IntervalResult(intervalMs, _IntervalUnit.hour);
-    } else if (intervalMs >= _msPerMinute * 0.9) {
+    } else if (intervalMs >= _msPerMinute) {
       return _IntervalResult(intervalMs, _IntervalUnit.minute);
     } else {
       return _IntervalResult(intervalMs, _IntervalUnit.second);
@@ -212,14 +218,18 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
     });
   }
 
-  DateFormat _selectDateFormat(double rangeMs) {
+  /// Picks a format for the range, never coarser than the label interval so
+  /// neighbouring labels do not repeat.
+  DateFormat _selectDateFormat(double rangeMs, _IntervalUnit unit) {
     if (rangeMs < _msPerDay) {
-      return DateFormat('HH:mm');
-    } else if (rangeMs < _msPerWeek) {
+      final showSeconds = rangeMs > 0 && unit == _IntervalUnit.second;
+      return DateFormat(showSeconds ? 'HH:mm:ss' : 'HH:mm');
+    } else if (rangeMs < _msPerWeek || !unit.isDayOrAbove) {
       return DateFormat('MMM dd HH:mm');
-    } else if (rangeMs < _msPerMonth * 3) {
+    } else if (rangeMs < _msPerMonth * 3 ||
+        unit.index < _IntervalUnit.month.index) {
       return DateFormat('MMM dd');
-    } else if (rangeMs < _msPerYear * 2) {
+    } else if (rangeMs < _msPerYear * 2 || unit != _IntervalUnit.year) {
       return DateFormat('MMM yyyy');
     } else {
       return DateFormat('yyyy');
@@ -250,7 +260,9 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
   List<AxisLabel> _generateCustomLabels(AxisBounds bounds) {
     final generator = configuration.labelGenerator!;
     final customValues = generator(bounds, _availableSize, isVertical);
-    final format = _cachedFormat ?? _selectDateFormat(bounds.range);
+    // The generator picks its own spacing, so only the range matters here.
+    final format =
+        axis.dateFormat ?? _selectDateFormat(bounds.range, _IntervalUnit.year);
 
     final labels = <AxisLabel>[];
 
@@ -275,8 +287,8 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
 
   /// Generates labels using the automatic algorithm (DST-safe).
   List<AxisLabel> _generateAutoLabels(AxisBounds bounds) {
-    final format = _cachedFormat ?? _selectDateFormat(bounds.range);
     final unit = _cachedIntervalUnit ?? _IntervalUnit.day;
+    final format = _cachedFormat ?? _selectDateFormat(bounds.range, unit);
 
     final minDate = DateTime.fromMillisecondsSinceEpoch(bounds.min.toInt());
     final maxDate = DateTime.fromMillisecondsSinceEpoch(bounds.max.toInt());
@@ -301,7 +313,8 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
     final labels = <AxisLabel>[];
 
     // Normalize start to midnight for day+ intervals
-    DateTime current = DateTime(minDate.year, minDate.month, minDate.day);
+    final start = DateTime(minDate.year, minDate.month, minDate.day);
+    DateTime current = start;
 
     // Calculate interval value in calendar units
     final intervalValue = _getIntervalValue(bounds.interval, unit);
@@ -322,9 +335,10 @@ class DateTimeAxisRenderer extends FusionAxisRenderer {
         );
       }
 
-      // Advance using CALENDAR arithmetic (DST-safe)
-      current = _addCalendarInterval(current, intervalValue, unit);
+      // Advance using CALENDAR arithmetic (DST-safe), always from the start
+      // so that a clamped month end (Jan 31 -> Feb 29) does not stick.
       iterations++;
+      current = _addCalendarInterval(start, intervalValue * iterations, unit);
     }
 
     _cachedLabels = labels;

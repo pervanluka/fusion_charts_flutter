@@ -76,6 +76,7 @@ class FusionStackedTooltipLayer {
         textDirection: TextDirection.ltr,
       )..layout();
       maxTextWidth = labelPainter.width;
+      labelPainter.dispose();
     }
 
     // Measure each segment line
@@ -92,6 +93,7 @@ class FusionStackedTooltipLayer {
       )..layout();
 
       final lineWidth = colorDotSize + colorDotSpacing + linePainter.width;
+      linePainter.dispose();
       if (lineWidth > maxTextWidth) maxTextWidth = lineWidth;
     }
 
@@ -102,6 +104,7 @@ class FusionStackedTooltipLayer {
         textDirection: TextDirection.ltr,
       )..layout();
       if (totalPainter.width > maxTextWidth) maxTextWidth = totalPainter.width;
+      totalPainter.dispose();
     }
 
     // Calculate tooltip size
@@ -189,6 +192,7 @@ class FusionStackedTooltipLayer {
         canvas,
         Offset(tooltipX + (tooltipWidth - labelPainter.width) / 2, currentY),
       );
+      labelPainter.dispose();
       currentY += lineHeight;
     }
 
@@ -217,6 +221,7 @@ class FusionStackedTooltipLayer {
         canvas,
         Offset(contentX + colorDotSize + colorDotSpacing, currentY),
       );
+      segmentPainter.dispose();
       currentY += lineHeight;
     }
 
@@ -239,6 +244,7 @@ class FusionStackedTooltipLayer {
       )..layout();
 
       totalPainterFinal.paint(canvas, Offset(contentX, currentY));
+      totalPainterFinal.dispose();
     }
   }
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 
 import '../../configuration/fusion_pie_chart_configuration.dart';
@@ -63,6 +64,8 @@ class ComputedPieSegment {
   final int index;
 
   /// Original index in the data points list (before sorting/grouping).
+  ///
+  /// `-1` for the grouped "Other" segment, which has no single data point.
   final int originalIndex;
 
   /// Reference to the original data point.
@@ -252,13 +255,13 @@ class FusionPieSegmentComputer {
   /// Length of label connector lines.
   final double labelConnectorLength;
 
-  /// Indices of currently exploded segments.
+  /// Original data point indices of currently exploded segments.
   final Set<int> explodedIndices;
 
-  /// Indices of currently selected segments.
+  /// Original data point indices of currently selected segments.
   final Set<int> selectedIndices;
 
-  /// Index of currently hovered segment (null if none).
+  /// Original data point index of the hovered segment (null if none).
   final int? hoveredIndex;
 
   /// Computes all segments.
@@ -269,7 +272,7 @@ class FusionPieSegmentComputer {
 
     // Get processed data points using CONFIG values (not series directly)
     final dataPoints = _getProcessedDataPoints();
-    final total = dataPoints.fold(0.0, (sum, p) => sum + p.value);
+    final total = dataPoints.fold(0.0, (sum, p) => sum + p.point.value);
 
     if (total <= 0) return const [];
 
@@ -317,19 +320,33 @@ class FusionPieSegmentComputer {
     double currentAngle = resolvedStartAngle;
 
     for (int i = 0; i < dataPoints.length; i++) {
-      final dataPoint = dataPoints[i];
+      final (:originalIndex, point: dataPoint) = dataPoints[i];
       final percentage = (dataPoint.value / total) * 100;
       final sweepAngle =
           (dataPoint.value / total) * availableSweep * directionMultiplier;
 
       // Determine if exploded
       final isExploded =
-          series.explodeAll || dataPoint.explode || explodedIndices.contains(i);
+          series.explodeAll ||
+          dataPoint.explode ||
+          explodedIndices.contains(originalIndex);
 
       // Calculate explode offset - uniform radial offset for all exploded segments
       final explodeDistance = isExploded
           ? (dataPoint.explodeOffset ?? resolvedExplodeOffset)
           : 0.0;
+
+      // Hidden slices keep their share of the circle but are not rendered
+      if (!dataPoint.visible) {
+        currentAngle += sweepAngle + (gapPerSegment * directionMultiplier);
+        continue;
+      }
+
+      // Geometry below sweeps clockwise, so a counter-clockwise slice starts
+      // at its far edge
+      final startAngle = sweepAngle < 0
+          ? currentAngle + sweepAngle
+          : currentAngle;
 
       final midAngle = currentAngle + sweepAngle / 2;
       final explodeOffset = isExploded
@@ -344,14 +361,20 @@ class FusionPieSegmentComputer {
       final segmentCenter = center + explodeOffset;
 
       // Get color
-      final color = series.getColorForIndex(i, defaultPalette);
+      // (a slice's own color wins; automatic colors follow the drawing order)
+      final colors = series.colors;
+      final color =
+          dataPoint.color ??
+          (colors != null && colors.isNotEmpty
+              ? colors[i % colors.length]
+              : (series.colorPalette ?? defaultPalette).colorAt(i));
 
       // Create path using resolved corner radius
       final path = FusionPolarMath.createSegmentPath(
         center: segmentCenter,
         innerRadius: innerRadius,
         outerRadius: outerRadius,
-        startAngle: currentAngle,
+        startAngle: startAngle,
         sweepAngle: sweepAngle.abs(), // Path needs positive sweep
         cornerRadius: resolvedCornerRadius,
       );
@@ -361,7 +384,7 @@ class FusionPieSegmentComputer {
         center: segmentCenter,
         innerRadius: innerRadius,
         outerRadius: outerRadius,
-        startAngle: currentAngle,
+        startAngle: startAngle,
         sweepAngle: sweepAngle.abs(),
       );
 
@@ -370,18 +393,18 @@ class FusionPieSegmentComputer {
         center: segmentCenter,
         outerRadius: outerRadius,
         connectorLength: labelConnectorLength,
-        startAngle: currentAngle,
+        startAngle: startAngle,
         sweepAngle: sweepAngle.abs(),
       );
 
       segments.add(
         ComputedPieSegment(
-          index: i,
-          originalIndex: i,
+          index: segments.length,
+          originalIndex: originalIndex,
           dataPoint: dataPoint,
           value: dataPoint.value,
           percentage: percentage,
-          startAngle: currentAngle,
+          startAngle: startAngle,
           sweepAngle: sweepAngle.abs(),
           center: segmentCenter,
           innerRadius: innerRadius,
@@ -392,8 +415,8 @@ class FusionPieSegmentComputer {
           labelAnchor: labelAnchor,
           isExploded: isExploded,
           explodeOffset: explodeOffset,
-          isSelected: selectedIndices.contains(i),
-          isHovered: hoveredIndex == i,
+          isSelected: selectedIndices.contains(originalIndex),
+          isHovered: hoveredIndex == originalIndex,
         ),
       );
 
@@ -408,8 +431,12 @@ class FusionPieSegmentComputer {
   ///
   /// This is the critical method that wires config → data processing.
   /// Config values override series values.
-  List<FusionPieDataPoint> _getProcessedDataPoints() {
-    final data = List<FusionPieDataPoint>.from(series.dataPoints);
+  List<({int originalIndex, FusionPieDataPoint point})>
+  _getProcessedDataPoints() {
+    final data = [
+      for (final (i, point) in series.dataPoints.indexed)
+        (originalIndex: i, point: point),
+    ];
 
     // Cache config for null-safe access
     final cfg = config;
@@ -421,9 +448,9 @@ class FusionPieSegmentComputer {
 
     switch (sortMode) {
       case PieSortMode.ascending:
-        data.sort((a, b) => a.value.compareTo(b.value));
+        data.sort((a, b) => a.point.value.compareTo(b.point.value));
       case PieSortMode.descending:
-        data.sort((a, b) => b.value.compareTo(a.value));
+        data.sort((a, b) => b.point.value.compareTo(a.point.value));
       case PieSortMode.none:
         break;
     }
@@ -443,30 +470,32 @@ class FusionPieSegmentComputer {
         ? cfg.resolveGroupLabel(series)
         : series.groupLabel;
 
-    final total = data.fold(0.0, (sum, p) => sum + p.value);
+    final total = data.fold(0.0, (sum, p) => sum + p.point.value);
     if (total <= 0) return data;
 
-    final mainSegments = <FusionPieDataPoint>[];
+    final mainSegments = <({int originalIndex, FusionPieDataPoint point})>[];
     var otherValue = 0.0;
 
-    for (final point in data) {
-      final percentage = (point.value / total) * 100;
-      if (percentage >= threshold) {
-        mainSegments.add(point);
+    for (final entry in data) {
+      final percentage = (entry.point.value / total) * 100;
+      if (percentage >= threshold || !entry.point.visible) {
+        mainSegments.add(entry);
       } else {
-        otherValue += point.value;
+        otherValue += entry.point.value;
       }
     }
 
     // Add "Other" segment if we grouped anything
     if (otherValue > 0) {
-      // Resolve group color: config.groupColor > series.groupColor > fallback gray
-      final Color groupColor =
-          cfg?.groupColor ?? series.groupColor ?? const Color(0xFF9CA3AF);
-
-      mainSegments.add(
-        FusionPieDataPoint(otherValue, label: groupLabel, color: groupColor),
-      );
+      // Group color: config.groupColor > series.groupColor > automatic color
+      mainSegments.add((
+        originalIndex: -1,
+        point: FusionPieDataPoint(
+          otherValue,
+          label: groupLabel,
+          color: cfg?.groupColor ?? series.groupColor,
+        ),
+      ));
     }
 
     return mainSegments;
@@ -493,14 +522,17 @@ class FusionPieSegmentComputer {
 /// Cache for computed segments to avoid recalculation.
 ///
 /// Segments are invalidated when:
-/// - Series data changes
+/// - Series data or configuration changes
+/// - Exploded segments change
 /// - Layout size changes
 /// - Selection/hover state changes (partial invalidation)
 class FusionPieSegmentCache {
   FusionPieSegmentCache();
 
   List<ComputedPieSegment>? _segments;
-  int? _seriesHash;
+  FusionPieSeries? _series;
+  FusionPieChartConfiguration? _config;
+  Set<int> _explodedIndices = const {};
   Size? _layoutSize;
   Offset? _center;
 
@@ -517,11 +549,11 @@ class FusionPieSegmentCache {
     required Set<int> selectedIndices,
     required int? hoveredIndex,
   }) {
-    final newHash = series.hashCode;
-
     // Check if we can reuse cached segments
     if (_segments != null &&
-        _seriesHash == newHash &&
+        _series == series &&
+        _config == config &&
+        setEquals(_explodedIndices, explodedIndices) &&
         _layoutSize == layoutSize &&
         _center == center) {
       // Update selection/hover state without full recompute
@@ -542,7 +574,9 @@ class FusionPieSegmentCache {
     );
 
     _segments = computer.compute();
-    _seriesHash = newHash;
+    _series = series;
+    _config = config;
+    _explodedIndices = Set.of(explodedIndices);
     _layoutSize = layoutSize;
     _center = center;
 
@@ -556,8 +590,8 @@ class FusionPieSegmentCache {
     if (_segments == null) return const [];
 
     return _segments!.map((segment) {
-      final newSelected = selectedIndices.contains(segment.index);
-      final newHovered = hoveredIndex == segment.index;
+      final newSelected = selectedIndices.contains(segment.originalIndex);
+      final newHovered = hoveredIndex == segment.originalIndex;
 
       if (segment.isSelected == newSelected &&
           segment.isHovered == newHovered) {
@@ -571,7 +605,8 @@ class FusionPieSegmentCache {
   /// Invalidates the cache.
   void invalidate() {
     _segments = null;
-    _seriesHash = null;
+    _series = null;
+    _config = null;
     _layoutSize = null;
     _center = null;
   }

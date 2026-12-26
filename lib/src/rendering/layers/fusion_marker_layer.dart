@@ -20,7 +20,7 @@ import 'fusion_render_layer.dart';
 /// - **Triangle** - Triangular markers
 /// - **Diamond** - Diamond-shaped markers
 /// - **Cross** - Plus/cross markers
-/// - **Star** - Star-shaped markers (5-pointed)
+/// - **X** - Diagonal cross markers
 ///
 /// ## Features
 ///
@@ -107,11 +107,21 @@ class FusionMarkerLayer extends FusionRenderLayer {
     // Apply animation scaling
     final animatedSize = markerSize * context.animationProgress;
 
+    // Cross and X are open strokes: a border would paint over them.
+    final hasBorder =
+        enableBorders &&
+        markerShape != MarkerShape.cross &&
+        markerShape != MarkerShape.x;
+
+    // Rect.contains excludes the right and bottom edges, where the last point
+    // and points on the axis minimum sit (up to pixel snapping).
+    final visibleArea = context.chartArea.inflate(1);
+
     for (final point in series.dataPoints) {
       final screenPos = context.coordSystem.dataToScreen(point);
 
       // Cull off-screen markers for performance
-      if (!context.chartArea.contains(screenPos)) continue;
+      if (!visibleArea.contains(screenPos)) continue;
 
       // Render shadow if enabled
       if (enableShadows) {
@@ -129,7 +139,7 @@ class FusionMarkerLayer extends FusionRenderLayer {
       );
 
       // Render marker border if enabled
-      if (enableBorders) {
+      if (hasBorder) {
         _renderMarkerBorder(
           canvas,
           context,
@@ -232,7 +242,7 @@ class FusionMarkerLayer extends FusionRenderLayer {
         _drawCross(canvas, position, radius, paint);
 
       case MarkerShape.x:
-        _drawStar(canvas, position, radius, paint);
+        _drawX(canvas, position, radius, paint);
     }
   }
 
@@ -285,28 +295,27 @@ class FusionMarkerLayer extends FusionRenderLayer {
     );
   }
 
-  /// Draws 5-pointed star marker.
-  void _drawStar(Canvas canvas, Offset center, double radius, Paint paint) {
-    final path = Path();
-    const pointCount = 5;
-    final outerRadius = radius;
-    final innerRadius = radius * 0.4;
+  /// Draws X marker (diagonal cross).
+  void _drawX(Canvas canvas, Offset center, double radius, Paint paint) {
+    final strokePaint = Paint()
+      ..color = paint.color
+      ..strokeWidth = 2.0
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
 
-    for (int i = 0; i < pointCount * 2; i++) {
-      final angle = (i * math.pi / pointCount) - (math.pi / 2);
-      final r = i.isEven ? outerRadius : innerRadius;
-      final x = center.dx + r * math.cos(angle);
-      final y = center.dy + r * math.sin(angle);
+    // Same arm length as the plus-shaped cross
+    final arm = radius * math.sqrt1_2;
 
-      if (i == 0) {
-        path.moveTo(x, y);
-      } else {
-        path.lineTo(x, y);
-      }
-    }
-
-    path.close();
-    canvas.drawPath(path, paint);
+    canvas.drawLine(
+      center.translate(-arm, -arm),
+      center.translate(arm, arm),
+      strokePaint,
+    );
+    canvas.drawLine(
+      center.translate(-arm, arm),
+      center.translate(arm, -arm),
+      strokePaint,
+    );
   }
 
   // ==========================================================================

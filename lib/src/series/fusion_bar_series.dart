@@ -117,6 +117,9 @@ class FusionBarSeries extends FusionSeries
   /// - `true`: Vertical bars (column chart)
   /// - `false`: Horizontal bars (bar chart)
   ///
+  /// Horizontal bars are not fully supported yet: the chart still builds
+  /// vertical axes, so bars can be misplaced or missing.
+  ///
   /// Default: `true`
   final bool isVertical;
 

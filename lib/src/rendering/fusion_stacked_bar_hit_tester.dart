@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import '../charts/base/fusion_series_data.dart';
+import '../data/fusion_data_point.dart';
 import '../series/fusion_stacked_bar_series.dart';
 import 'fusion_coordinate_system.dart';
 
@@ -29,6 +31,7 @@ class StackedBarHitTestResult {
     required this.totalValue,
     required this.stackRect,
     required this.hitSegmentIndex,
+    this.hitPoint,
   });
 
   /// The category index (X position)
@@ -37,7 +40,7 @@ class StackedBarHitTestResult {
   /// The label for this category (e.g., "Q1", "Jan")
   final String? categoryLabel;
 
-  /// All segments in this stack (bottom to top)
+  /// All segments in this stack, in series order
   final List<StackedSegmentInfo> segments;
 
   /// Total value of the entire stack
@@ -48,6 +51,9 @@ class StackedBarHitTestResult {
 
   /// Which segment was directly hit (-1 if hit the stack but not a specific segment)
   final int hitSegmentIndex;
+
+  /// The data point of the segment that was directly hit, if any
+  final FusionDataPoint? hitPoint;
 }
 
 /// Specialized hit tester for stacked bar charts.
@@ -74,31 +80,50 @@ class FusionStackedBarHitTester {
     // Check if position is within chart area
     if (!chartArea.contains(screenPosition)) return null;
 
-    final pointCount = visibleSeries.first.dataPoints.length;
-    if (pointCount == 0) return null;
+    final points = categoryPoints(visibleSeries);
+    if (points.isEmpty) return null;
+
+    // Series with the same group name share a stack, stacks of different
+    // groups sit side by side (same layout as the renderer)
+    final groups = <String, List<FusionStackedBarSeries>>{};
+    for (final series in visibleSeries) {
+      groups.putIfAbsent(series.groupName, () => []).add(series);
+    }
 
     // Calculate category width
-    final categoryWidth = chartArea.width / pointCount;
+    final categoryWidth = chartArea.width / points.length;
     final categorySpacing = categoryWidth * 0.1;
+    final groupWidth = categoryWidth - categorySpacing * 2;
+    final groupSpacing = groups.length > 1 ? groupWidth * 0.1 : 0.0;
     final barWidth =
-        (categoryWidth - categorySpacing * 2) * (visibleSeries.first.barWidth);
+        (groupWidth - groupSpacing * (groups.length - 1)) /
+        groups.length *
+        visibleSeries.first.barWidth;
 
-    // Find which category (X index) was hit by checking each bar
+    // Find the closest stack under the pointer (with small tolerance)
     int? categoryIndex;
     double? barCenterX;
+    var stack = const <FusionStackedBarSeries>[];
+    var closestDistance = barWidth / 2 + 4;
 
-    for (int i = 0; i < pointCount; i++) {
+    for (int i = 0; i < points.length; i++) {
       // CRITICAL FIX: Use coordinate system for positioning
       // This ensures hit testing aligns perfectly with rendered bars
-      final centerX = coordSystem.dataXToScreenX(i.toDouble());
-      final left = centerX - barWidth / 2;
-      final right = centerX + barWidth / 2;
+      final categoryX = coordSystem.dataXToScreenX(i.toDouble());
 
-      // Check if X is within bar bounds (with small tolerance)
-      if (screenPosition.dx >= left - 4 && screenPosition.dx <= right + 4) {
-        categoryIndex = i;
-        barCenterX = centerX;
-        break;
+      var groupIndex = 0;
+      for (final group in groups.values) {
+        final centerX =
+            categoryX +
+            (groupIndex - (groups.length - 1) / 2) * (barWidth + groupSpacing);
+        final distance = (screenPosition.dx - centerX).abs();
+        if (distance <= closestDistance) {
+          closestDistance = distance;
+          categoryIndex = i;
+          barCenterX = centerX;
+          stack = group;
+        }
+        groupIndex++;
       }
     }
 
@@ -108,25 +133,33 @@ class FusionStackedBarHitTester {
     final barRight = barCenterX + barWidth / 2;
 
     // Calculate stacked data for this category
-    final segments = <StackedSegmentInfo>[];
-    double totalValue = 0;
+    final stackPoints = [
+      for (final series in stack)
+        if (categoryIndex < series.dataPoints.length &&
+            series.dataPoints[categoryIndex].y.isFinite)
+          (series: series, point: series.dataPoints[categoryIndex]),
+    ];
+    if (stackPoints.isEmpty) return null;
 
-    for (final series in visibleSeries) {
-      if (categoryIndex < series.dataPoints.length) {
-        totalValue += series.dataPoints[categoryIndex].y;
-      }
+    double totalValue = 0;
+    double absoluteTotal = 0;
+    for (final (series: _, :point) in stackPoints) {
+      totalValue += point.y;
+      absoluteTotal += point.y.abs();
     }
 
-    // Build segment info
-    double cumulativeBase = 0;
+    // Build segment info. Positive values stack up from zero and negative
+    // values down from zero, exactly as they are drawn.
+    final segments = <StackedSegmentInfo>[];
+    double positiveTop = 0;
+    double negativeTop = 0;
     int hitSegmentIndex = -1;
 
-    for (int i = 0; i < visibleSeries.length; i++) {
-      final series = visibleSeries[i];
-      if (categoryIndex >= series.dataPoints.length) continue;
-
-      final value = series.dataPoints[categoryIndex].y;
-      final percentage = totalValue > 0 ? (value / totalValue) * 100 : 0.0;
+    for (final (:series, :point) in stackPoints) {
+      final value = point.y;
+      final percentage = absoluteTotal > 0
+          ? (value / absoluteTotal) * 100
+          : 0.0;
 
       segments.add(
         StackedSegmentInfo(
@@ -138,37 +171,41 @@ class FusionStackedBarHitTester {
       );
 
       // Check if this segment was hit (for highlighting purposes)
-      final segmentBase = cumulativeBase;
-      final segmentTop = cumulativeBase + (isStacked100 ? percentage : value);
+      final segmentBase = value < 0 ? negativeTop : positiveTop;
+      final segmentTop = segmentBase + (isStacked100 ? percentage : value);
 
-      final baseY = coordSystem.dataYToScreenY(segmentBase);
-      final topY = coordSystem.dataYToScreenY(segmentTop);
+      final segmentRect = Rect.fromPoints(
+        Offset(barLeft, coordSystem.dataYToScreenY(segmentBase)),
+        Offset(barRight, coordSystem.dataYToScreenY(segmentTop)),
+      );
 
-      if (screenPosition.dy <= baseY && screenPosition.dy >= topY) {
-        hitSegmentIndex = i;
+      if (screenPosition.dy <= segmentRect.bottom &&
+          screenPosition.dy >= segmentRect.top) {
+        hitSegmentIndex = segments.length - 1;
       }
 
-      cumulativeBase = segmentTop;
+      if (value < 0) {
+        negativeTop = segmentTop;
+      } else {
+        positiveTop = segmentTop;
+      }
     }
-
-    if (segments.isEmpty) return null;
 
     // Calculate stack rect (entire stack bounds)
-    final stackTop = coordSystem.dataYToScreenY(
-      isStacked100 ? 100 : totalValue,
+    final stackRect = Rect.fromLTRB(
+      barLeft,
+      coordSystem.dataYToScreenY(positiveTop),
+      barRight,
+      coordSystem.dataYToScreenY(negativeTop),
     );
-    final stackBottom = coordSystem.dataYToScreenY(0);
-
-    final stackRect = Rect.fromLTRB(barLeft, stackTop, barRight, stackBottom);
 
     // Get category label
-    String? categoryLabel;
-    final firstSeries = visibleSeries.first;
-    if (categoryIndex >= 0 &&
-        categoryIndex < firstSeries.dataPoints.length &&
-        firstSeries.dataPoints[categoryIndex].label != null) {
-      categoryLabel = firstSeries.dataPoints[categoryIndex].label;
-    }
+    final firstPoints = visibleSeries.first.dataPoints;
+    final categoryLabel =
+        (categoryIndex < firstPoints.length
+            ? firstPoints[categoryIndex].label
+            : null) ??
+        points[categoryIndex].label;
 
     return StackedBarHitTestResult(
       categoryIndex: categoryIndex,
@@ -177,6 +214,9 @@ class FusionStackedBarHitTester {
       totalValue: totalValue,
       stackRect: stackRect,
       hitSegmentIndex: hitSegmentIndex,
+      hitPoint: hitSegmentIndex >= 0
+          ? stackPoints[hitSegmentIndex].point
+          : null,
     );
   }
 }

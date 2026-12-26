@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../configuration/fusion_zoom_configuration.dart';
+import '../../core/enums/fusion_zoom_mode.dart';
 import '../../rendering/fusion_coordinate_system.dart';
 import '../../rendering/fusion_interaction_handler.dart';
 
@@ -39,6 +40,9 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
 
   /// Original coordinate system (before any zoom).
   FusionCoordinateSystem get originalCoordSystem;
+
+  /// X range that counts as 1x when limiting how far the user can zoom in.
+  double get zoomInXRange => originalCoordSystem.dataXRange;
 
   /// Sets the current coordinate system.
   set currentCoordSystemValue(FusionCoordinateSystem value);
@@ -140,13 +144,11 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
       var newYMax = tapDataY + newYRange / 2;
 
       // Constrain to original bounds
-      final origXRange =
-          originalCoordSystem.dataXMax - originalCoordSystem.dataXMin;
       final origYRange =
           originalCoordSystem.dataYMax - originalCoordSystem.dataYMin;
 
       // Check max zoom level
-      final minXRange = origXRange / zoomConfig.maxZoomLevel;
+      final minXRange = zoomInXRange / zoomConfig.maxZoomLevel;
       final minYRange = origYRange / zoomConfig.maxZoomLevel;
 
       if (newXRange < minXRange) {
@@ -179,13 +181,26 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
         newYMin = newYMax - (newYRange < minYRange ? minYRange : newYRange);
       }
 
-      animateZoomTo(newXMin, newXMax, newYMin, newYMax);
+      _animateZoomInMode(newXMin, newXMax, newYMin, newYMax);
     }
   }
 
   // ===========================================================================
   // ANIMATED ZOOM
   // ===========================================================================
+
+  /// Animates to the bounds, leaving axes excluded by the zoom mode unchanged.
+  void _animateZoomInMode(double xMin, double xMax, double yMin, double yMax) {
+    final mode = zoomConfig.zoomMode;
+    final zoomX = mode == FusionZoomMode.x || mode == FusionZoomMode.both;
+    final zoomY = mode == FusionZoomMode.y || mode == FusionZoomMode.both;
+    animateZoomTo(
+      zoomX ? xMin : currentCoordSystem.dataXMin,
+      zoomX ? xMax : currentCoordSystem.dataXMax,
+      zoomY ? yMin : currentCoordSystem.dataYMin,
+      zoomY ? yMax : currentCoordSystem.dataYMax,
+    );
+  }
 
   /// Animates zoom to specified bounds.
   void animateZoomTo(
@@ -198,6 +213,7 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
       // No animation - immediate update
       _applyZoomBounds(targetXMin, targetXMax, targetYMin, targetYMax);
       onZoomComplete();
+      onZoomAnimationUpdate();
       return;
     }
 
@@ -324,7 +340,7 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
     _selectionCurrent = null;
 
     // Animate to selected bounds
-    animateZoomTo(dataXMin, dataXMax, dataYMin, dataYMax);
+    _animateZoomInMode(dataXMin, dataXMax, dataYMin, dataYMax);
   }
 
   /// Cancels selection zoom without zooming.
@@ -358,17 +374,15 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
     final newYRange = currentYRange / _controlZoomFactor;
 
     // Check max zoom level
-    final origXRange =
-        originalCoordSystem.dataXMax - originalCoordSystem.dataXMin;
     final origYRange =
         originalCoordSystem.dataYMax - originalCoordSystem.dataYMin;
-    final minXRange = origXRange / zoomConfig.maxZoomLevel;
+    final minXRange = zoomInXRange / zoomConfig.maxZoomLevel;
     final minYRange = origYRange / zoomConfig.maxZoomLevel;
 
     final finalXRange = newXRange < minXRange ? minXRange : newXRange;
     final finalYRange = newYRange < minYRange ? minYRange : newYRange;
 
-    animateZoomTo(
+    _animateZoomInMode(
       centerX - finalXRange / 2,
       centerX + finalXRange / 2,
       centerY - finalYRange / 2,
@@ -430,7 +444,7 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
       }
     }
 
-    animateZoomTo(newXMin, newXMax, newYMin, newYMax);
+    _animateZoomInMode(newXMin, newXMax, newYMin, newYMax);
   }
 
   /// Resets zoom to original bounds with animation.
@@ -487,6 +501,7 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
       originalXMax,
       originalYMin,
       originalYMax,
+      zoomInXRange: zoomInXRange,
     );
 
     currentCoordSystemValue = FusionCoordinateSystem(
@@ -505,6 +520,12 @@ mixin FusionZoomAnimationMixin on ChangeNotifier {
   // ===========================================================================
   // CLEANUP
   // ===========================================================================
+
+  /// Stops a running zoom animation at its current bounds.
+  void cancelZoomAnimation() {
+    disposeZoomAnimation();
+    _isAnimatingZoom = false;
+  }
 
   /// Disposes animation resources.
   void disposeZoomAnimation() {

@@ -19,25 +19,46 @@ class FusionChartErrorBoundary extends StatefulWidget {
 
 class _FusionChartErrorBoundaryState extends State<FusionChartErrorBoundary> {
   Object? _error;
+  late final ErrorWidgetBuilder _previousBuilder;
+
+  @override
+  void initState() {
+    super.initState();
+    _previousBuilder = ErrorWidget.builder;
+    ErrorWidget.builder = _handleError;
+  }
+
+  @override
+  void dispose() {
+    // A boundary mounted later may have replaced the builder; it then still
+    // delegates to this one, which passes errors on once unmounted
+    if (ErrorWidget.builder == _handleError) {
+      ErrorWidget.builder = _previousBuilder;
+    }
+    super.dispose();
+  }
+
+  Widget _handleError(FlutterErrorDetails details) {
+    if (!mounted) return _previousBuilder(details);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      setState(() {
+        _error = details.exception;
+      });
+      widget.onError?.call(
+        details.exception,
+        details.stack ?? StackTrace.current,
+      );
+    });
+    return const SizedBox.shrink();
+  }
 
   @override
   Widget build(BuildContext context) {
     if (_error != null) {
       return widget.fallback?.call(_error!) ?? _buildDefaultError();
     }
-
-    ErrorWidget.builder = (FlutterErrorDetails details) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        setState(() {
-          _error = details.exception;
-        });
-        widget.onError?.call(
-          details.exception,
-          details.stack ?? StackTrace.current,
-        );
-      });
-      return const SizedBox.shrink();
-    };
 
     return widget.child;
   }

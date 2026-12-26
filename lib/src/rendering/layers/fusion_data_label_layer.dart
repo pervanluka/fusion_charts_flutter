@@ -5,6 +5,7 @@ import '../../data/fusion_data_point.dart';
 import '../../series/fusion_series.dart';
 import '../../series/series_with_data_points.dart';
 import '../engine/fusion_render_context.dart';
+import 'fusion_bar_series_renderer.dart';
 import 'fusion_render_layer.dart';
 
 /// Renders data labels on charts with smart positioning.
@@ -58,6 +59,7 @@ class FusionDataLabelLayer extends FusionRenderLayer {
     this.enableBorder = false,
     this.enableShadow = false,
     this.enableCollisionDetection = false,
+    this.enableSideBySideSeriesPlacement = false,
   }) : super(
          name: 'dataLabels',
          zIndex: 70, // After markers
@@ -80,6 +82,9 @@ class FusionDataLabelLayer extends FusionRenderLayer {
   ///
   /// When true, overlapping labels are repositioned or hidden.
   final bool enableCollisionDetection;
+
+  /// Whether bar series are drawn side by side (see `FusionSeriesLayer`).
+  final bool enableSideBySideSeriesPlacement;
 
   /// Cache for text painters to avoid recreation.
   final Map<String, TextPainter> _textPainterCache = {};
@@ -136,6 +141,8 @@ class FusionDataLabelLayer extends FusionRenderLayer {
     if (progress < 1.0) {
       canvas.restore();
     }
+
+    _disposeTextPainters();
   }
 
   // ==========================================================================
@@ -169,7 +176,19 @@ class FusionDataLabelLayer extends FusionRenderLayer {
       if (!indicesToShow.contains(i)) continue;
 
       final point = dataPoints[i];
-      final screenPos = context.coordSystem.dataToScreen(point);
+      // Missing values have no position
+      if (!point.x.isFinite || !point.y.isFinite) continue;
+
+      final screenPos = Offset(
+        const FusionBarSeriesRenderer().pointScreenX(
+          context,
+          this.series,
+          series,
+          i,
+          enableSideBySideSeriesPlacement: enableSideBySideSeriesPlacement,
+        ),
+        context.dataYToScreenY(point.y),
+      );
 
       // Cull off-screen points (but we'll still try to show label if point is near edge)
       if (screenPos.dx < context.chartArea.left - 50 ||
@@ -223,6 +242,9 @@ class FusionDataLabelLayer extends FusionRenderLayer {
   ) {
     if (dataPoints.isEmpty) return {};
 
+    final values = dataPoints.map((p) => p.y).where((y) => y.isFinite);
+    if (values.isEmpty) return {};
+
     switch (displayMode) {
       case FusionDataLabelDisplay.all:
         return Set.from(List.generate(dataPoints.length, (i) => i));
@@ -232,7 +254,7 @@ class FusionDataLabelLayer extends FusionRenderLayer {
 
       case FusionDataLabelDisplay.maxOnly:
         // Find max Y value
-        final maxY = dataPoints.map((p) => p.y).reduce((a, b) => a > b ? a : b);
+        final maxY = values.reduce((a, b) => a > b ? a : b);
         // Return ALL indices with this max value
         return {
           for (int i = 0; i < dataPoints.length; i++)
@@ -241,7 +263,7 @@ class FusionDataLabelLayer extends FusionRenderLayer {
 
       case FusionDataLabelDisplay.minOnly:
         // Find min Y value
-        final minY = dataPoints.map((p) => p.y).reduce((a, b) => a < b ? a : b);
+        final minY = values.reduce((a, b) => a < b ? a : b);
         // Return ALL indices with this min value
         return {
           for (int i = 0; i < dataPoints.length; i++)
@@ -250,8 +272,8 @@ class FusionDataLabelLayer extends FusionRenderLayer {
 
       case FusionDataLabelDisplay.maxAndMin:
         // Find max and min Y values
-        final maxY = dataPoints.map((p) => p.y).reduce((a, b) => a > b ? a : b);
-        final minY = dataPoints.map((p) => p.y).reduce((a, b) => a < b ? a : b);
+        final maxY = values.reduce((a, b) => a > b ? a : b);
+        final minY = values.reduce((a, b) => a < b ? a : b);
         // Return ALL indices with max or min value
         return {
           for (int i = 0; i < dataPoints.length; i++)
@@ -649,8 +671,15 @@ class FusionDataLabelLayer extends FusionRenderLayer {
 
   @override
   void dispose() {
-    _textPainterCache.clear();
+    _disposeTextPainters();
     super.dispose();
+  }
+
+  void _disposeTextPainters() {
+    for (final painter in _textPainterCache.values) {
+      painter.dispose();
+    }
+    _textPainterCache.clear();
   }
 
   @override

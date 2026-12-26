@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import '../charts/base/fusion_cartesian_interactive_state_base.dart';
 import '../charts/base/fusion_interactive_state_base.dart';
 
 /// Controller for programmatic control of Fusion Charts.
@@ -57,6 +60,7 @@ import '../charts/base/fusion_interactive_state_base.dart';
 /// ```
 class FusionChartController extends ChangeNotifier {
   FusionInteractiveStateBase? _interactiveState;
+  bool _isDisposed = false;
 
   /// Whether the controller is attached to a chart.
   bool get isAttached => _interactiveState != null;
@@ -74,24 +78,52 @@ class FusionChartController extends ChangeNotifier {
   }
 
   /// Whether the chart is currently zoomed (not at original bounds).
-  bool get isZoomed => _interactiveState?.isInteracting ?? false;
+  bool get isZoomed {
+    final state = _interactiveState;
+    if (state is FusionCartesianInteractiveStateBase && state.hasActiveZoom) {
+      return true;
+    }
+    return state?.isInteracting ?? false;
+  }
 
   /// Attaches this controller to a chart's interactive state.
   ///
   /// This is called internally by the chart widget.
   /// Do not call this directly.
-  void attach(FusionInteractiveStateBase state) {
+  ///
+  /// Charts attach while building, when listeners must not call `setState`, so
+  /// they pass [deferNotification] to notify right after the build instead.
+  void attach(
+    FusionInteractiveStateBase state, {
+    bool deferNotification = false,
+  }) {
     _interactiveState = state;
-    notifyListeners();
+    _notify(deferNotification);
   }
 
   /// Detaches this controller from its chart.
   ///
   /// This is called internally by the chart widget.
   /// Do not call this directly.
-  void detach() {
+  ///
+  /// When [state] is given, does nothing if another chart has attached since.
+  void detach({
+    FusionInteractiveStateBase? state,
+    bool deferNotification = false,
+  }) {
+    if (state != null && !identical(state, _interactiveState)) return;
     _interactiveState = null;
-    notifyListeners();
+    _notify(deferNotification);
+  }
+
+  void _notify(bool defer) {
+    if (!defer) {
+      notifyListeners();
+      return;
+    }
+    scheduleMicrotask(() {
+      if (!_isDisposed) notifyListeners();
+    });
   }
 
   /// Zooms in by a fixed factor (1.5x), centered on the chart.
@@ -124,6 +156,7 @@ class FusionChartController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
     _interactiveState = null;
     super.dispose();
   }

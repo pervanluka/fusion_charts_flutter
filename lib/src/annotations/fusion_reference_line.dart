@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import '../core/enums/fusion_annotation_overlap_strategy.dart';
 import '../core/enums/fusion_label_position.dart';
@@ -7,6 +8,8 @@ import '../core/enums/fusion_label_position.dart';
 /// Renders a dashed (or solid) horizontal line at a specific Y value
 /// with an optional label badge. Commonly used for current price,
 /// target price, stop loss, or any reference value.
+///
+/// Drawn on line and bar charts. Stacked bar charts do not draw annotations.
 ///
 /// ```dart
 /// FusionReferenceLine(
@@ -39,12 +42,12 @@ class FusionReferenceLine {
     this.overlapStrategy = FusionAnnotationOverlapStrategy.annotationWins,
     this.overlapThreshold = 0.02,
     this.visible = true,
-  })  : assert(lineWidth > 0, 'lineWidth must be positive'),
-        assert(labelBorderRadius >= 0, 'labelBorderRadius must be non-negative'),
-        assert(
-          overlapThreshold >= 0 && overlapThreshold <= 1,
-          'overlapThreshold must be between 0 and 1',
-        );
+  }) : assert(lineWidth > 0, 'lineWidth must be positive'),
+       assert(labelBorderRadius >= 0, 'labelBorderRadius must be non-negative'),
+       assert(
+         overlapThreshold >= 0 && overlapThreshold <= 1,
+         'overlapThreshold must be between 0 and 1',
+       );
 
   // ==========================================================================
   // DATA
@@ -70,7 +73,8 @@ class FusionReferenceLine {
   final List<double>? lineDashPattern;
 
   /// Whether the line extends to the full chart width.
-  /// If false, the line only extends to the last data point X position.
+  ///
+  /// Currently has no effect: the line always spans the full chart width.
   final bool extendToEdge;
 
   // ==========================================================================
@@ -113,10 +117,14 @@ class FusionReferenceLine {
   // ==========================================================================
 
   /// Strategy for resolving overlap with data labels (max/min markers).
+  ///
+  /// Currently has no effect: labels and badges are always both drawn.
   final FusionAnnotationOverlapStrategy overlapStrategy;
 
   /// Threshold for detecting overlap as a fraction of the Y range.
   /// Values within this threshold of a data label are considered overlapping.
+  ///
+  /// Currently has no effect, see [overlapStrategy].
   final double overlapThreshold;
 
   // ==========================================================================
@@ -187,9 +195,41 @@ class FusionReferenceLine {
         other.label == label &&
         other.lineColor == lineColor &&
         other.lineWidth == lineWidth &&
+        listEquals(other.lineDashPattern, lineDashPattern) &&
+        other.extendToEdge == extendToEdge &&
+        other.labelPosition == labelPosition &&
+        other.labelStyle == labelStyle &&
+        other.labelBackgroundColor == labelBackgroundColor &&
+        other.labelBorderRadius == labelBorderRadius &&
+        other.labelPadding == labelPadding &&
+        other.labelMaxWidth == labelMaxWidth &&
+        other.showDot == showDot &&
+        other.dotRadius == dotRadius &&
+        other.dotColor == dotColor &&
+        other.overlapStrategy == overlapStrategy &&
+        other.overlapThreshold == overlapThreshold &&
         other.visible == visible;
   }
 
   @override
-  int get hashCode => Object.hash(value, label, lineColor, lineWidth, visible);
+  int get hashCode => Object.hashAll([
+    value,
+    label,
+    lineColor,
+    lineWidth,
+    ...?lineDashPattern,
+    extendToEdge,
+    labelPosition,
+    labelStyle,
+    labelBackgroundColor,
+    labelBorderRadius,
+    labelPadding,
+    labelMaxWidth,
+    showDot,
+    dotRadius,
+    dotColor,
+    overlapStrategy,
+    overlapThreshold,
+    visible,
+  ]);
 }

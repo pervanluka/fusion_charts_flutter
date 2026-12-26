@@ -33,7 +33,7 @@ Add to your `pubspec.yaml`:
 
 ```yaml
 dependencies:
-  fusion_charts_flutter: ^1.2.1
+  fusion_charts_flutter: ^1.3.0
 ```
 
 Then run:
@@ -463,6 +463,12 @@ FusionLineChart(
 Create real-time charts with automatic viewport management:
 
 ```dart
+import 'dart:async';
+import 'dart:math';
+
+import 'package:flutter/material.dart';
+import 'package:fusion_charts_flutter/fusion_charts_flutter.dart';
+
 class LiveChartDemo extends StatefulWidget {
   @override
   State<LiveChartDemo> createState() => _LiveChartDemoState();
@@ -476,19 +482,15 @@ class _LiveChartDemoState extends State<LiveChartDemo> {
   void initState() {
     super.initState();
     _controller = FusionLiveChartController(
-      windowDuration: const Duration(seconds: 30),
-      viewportMode: LiveViewportMode.sliding,
-      retentionPolicy: const DownsampledPolicy(
-        maxPoints: 500,
-        archivePoints: 1000,
-      ),
+      retentionPolicy: const RetentionPolicy.rollingCount(1000),
     );
     _startStreaming();
   }
 
   void _startStreaming() {
     _timer = Timer.periodic(const Duration(milliseconds: 100), (_) {
-      _controller.addDataPoint(
+      _controller.addPoint(
+        'Live Data', // Must match the series name
         FusionDataPoint(
           DateTime.now().millisecondsSinceEpoch.toDouble(),
           Random().nextDouble() * 100,
@@ -508,6 +510,9 @@ class _LiveChartDemoState extends State<LiveChartDemo> {
   Widget build(BuildContext context) {
     return FusionLineChart(
       liveController: _controller,
+      liveViewportMode: const LiveViewportMode.autoScroll(
+        visibleDuration: Duration(seconds: 30),
+      ),
       series: [
         FusionLineSeries(
           name: 'Live Data',
@@ -527,23 +532,30 @@ class _LiveChartDemoState extends State<LiveChartDemo> {
 
 | Mode | Description |
 |------|-------------|
-| `sliding` | Fixed window that scrolls with new data |
-| `expanding` | Window expands to show all data |
-| `fixed` | Static viewport, data scrolls through |
+| `LiveViewportMode.autoScroll(visibleDuration: ...)` | Fixed time window that scrolls with new data |
+| `LiveViewportMode.autoScrollPoints(visiblePoints: ...)` | Shows the last N points |
+| `LiveViewportMode.fillThenScroll(maxDuration: ...)` | Window grows to `maxDuration`, then scrolls |
+| `LiveViewportMode.autoScrollUntilInteraction(visibleDuration: ...)` | Scrolls until the user pans or zooms |
+| `LiveViewportMode.fixed()` | Static viewport, the user pans and zooms |
 
 ### Retention Policies
 
 ```dart
 // Keep all points (memory intensive)
-const UnlimitedPolicy()
+const RetentionPolicy.unlimited()
 
 // Keep last N points
-const SlidingWindowPolicy(maxPoints: 1000)
+const RetentionPolicy.rollingCount(1000)
+
+// Keep the last 5 minutes
+const RetentionPolicy.rollingDuration(Duration(minutes: 5))
 
 // LTTB downsampling (recommended for long sessions)
-const DownsampledPolicy(
-  maxPoints: 500,      // Recent full-resolution points
-  archivePoints: 1000, // Downsampled historical points
+const RetentionPolicy.downsampled(
+  recentDuration: Duration(minutes: 5),     // Kept at full resolution
+  archiveResolution: Duration(seconds: 30), // One point per 30 s for older data
+  maxArchivePoints: 1000,
+  downsampleMethod: DownsampleMethod.lttb,
 )
 ```
 
@@ -561,14 +573,26 @@ FusionLineChart(
       dataPoints: temperatureData.map((d) =>
         FusionDataPoint(d.timestamp.millisecondsSinceEpoch.toDouble(), d.value)
       ).toList(),
+      color: Colors.blue,
     ),
   ],
-  xAxis: FusionDateTimeAxis(
-    min: DateTime(2024, 1, 1),
-    max: DateTime(2024, 12, 31),
-    desiredIntervals: 6,
+  xAxis: FusionAxisConfiguration(
+    axisType: FusionDateTimeAxis(
+      min: DateTime(2024, 1, 1),
+      max: DateTime(2024, 12, 31),
+      desiredIntervals: 6,
+    ),
   ),
 )
+```
+
+To set your own `dateFormat`, hide this library's `DateFormat` enum, which clashes with the `DateFormat` class from `intl`:
+
+```dart
+import 'package:fusion_charts_flutter/fusion_charts_flutter.dart' hide DateFormat;
+import 'package:intl/intl.dart';
+
+final axis = FusionDateTimeAxis(dateFormat: DateFormat('dd.MM.'));
 ```
 
 ### DST Support Details

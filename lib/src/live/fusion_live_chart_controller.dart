@@ -106,6 +106,19 @@ class FusionLiveChartController extends ChangeNotifier {
   /// Archive storage for DownsampledPolicy: seriesName -> downsampled older data
   final Map<String, List<FusionDataPoint>> _archiveData = {};
 
+  /// Index in the archive from which points are not downsampled yet
+  final Map<String, int> _archivePendingStart = {};
+
+  /// Points evicted by the retention policy: seriesName -> count
+  final Map<String, int> _evictedCounts = {};
+
+  /// Safety limit for [UnlimitedPolicy]
+  static const _unlimitedMaxPoints = 100000;
+
+  /// Number of samples merged into a point by
+  /// [DuplicateTimestampBehavior.average]
+  static final _sampleCounts = Expando<int>();
+
   /// LTTB downsampler instance
   static const _downsampler = LTTBDownsampler();
 
@@ -165,15 +178,28 @@ class FusionLiveChartController extends ChangeNotifier {
       return false;
     }
 
+    // Where the point belongs: at the end, unless a late point is sorted in
+    var index = buffer.length;
+    if (outOfOrderBehavior == OutOfOrderBehavior.autoSort) {
+      while (index > 0 && buffer[index - 1].x > sanitizedPoint.x) {
+        index--;
+      }
+    }
+
     // Handle duplicate timestamps
-    final duplicateResult = _handleDuplicate(sanitizedPoint, buffer);
+    final duplicateResult = _handleDuplicate(sanitizedPoint, buffer, index - 1);
     if (!duplicateResult.accepted) {
       return false; // Duplicate was rejected (keepFirst behavior)
     }
 
     // Add to buffer if needed (replace/average already modified in place)
     if (duplicateResult.shouldAdd) {
+      if (buffer.isFull) buffer.grow();
       buffer.add(duplicateResult.point!);
+      for (var i = buffer.length - 1; i > index; i--) {
+        buffer.replaceAt(i, buffer[i - 1]);
+      }
+      buffer.replaceAt(index, duplicateResult.point!);
     }
 
     // Apply retention policy
@@ -234,6 +260,9 @@ class FusionLiveChartController extends ChangeNotifier {
 
     // Clear existing data for this series
     _seriesData.remove(seriesName);
+    _archiveData.remove(seriesName);
+    _archivePendingStart.remove(seriesName);
+    _evictedCounts.remove(seriesName);
 
     // Add all points
     addPoints(seriesName, points);
@@ -285,7 +314,17 @@ class FusionLiveChartController extends ChangeNotifier {
         final point = mapper(event);
         addPoint(seriesName, point);
       },
-      onError: onError,
+      onError: !cancelOnError
+          ? onError
+          : (Object error, StackTrace stackTrace) {
+              // The subscription ends here without calling onDone
+              _streamBindings.remove(seriesName);
+              if (onError != null) {
+                onError(error, stackTrace);
+              } else {
+                Zone.current.handleUncaughtError(error, stackTrace);
+              }
+            },
       onDone: () {
         _streamBindings.remove(seriesName);
         onDone?.call();
@@ -331,7 +370,7 @@ class FusionLiveChartController extends ChangeNotifier {
   ///
   /// Call [resume] to continue live updates.
   void pause() {
-    if (_isPaused) return;
+    if (_isDisposed || _isPaused) return;
     _isPaused = true;
     onPauseChanged?.call(true);
     notifyListeners();
@@ -344,7 +383,7 @@ class FusionLiveChartController extends ChangeNotifier {
   void resume({
     Duration animationDuration = const Duration(milliseconds: 300),
   }) {
-    if (!_isPaused) return;
+    if (_isDisposed || !_isPaused) return;
     _isPaused = false;
     _resumeAnimationDuration = animationDuration;
     onPauseChanged?.call(false);
@@ -391,22 +430,30 @@ class FusionLiveChartController extends ChangeNotifier {
   }
 
   /// Get the latest point for a series, or null if empty.
+  ///
+  /// This is the point with the highest x-value, even if a late point arrived
+  /// after it.
   FusionDataPoint? getLatestPoint(String seriesName) {
-    final buffer = _seriesData[seriesName];
-    return buffer?.lastOrNull;
+    FusionDataPoint? latest;
+    for (final point in getPoints(seriesName)) {
+      if (latest == null || point.x >= latest.x || latest.x.isNaN) {
+        latest = point;
+      }
+    }
+    return latest;
   }
 
   /// Get the oldest point for a series, or null if empty.
+  ///
+  /// This is the point with the lowest x-value.
   FusionDataPoint? getOldestPoint(String seriesName) {
-    // For DownsampledPolicy, oldest point is in archive
-    if (_retentionPolicy is DownsampledPolicy) {
-      final archive = _archiveData[seriesName];
-      if (archive != null && archive.isNotEmpty) {
-        return archive.first;
+    FusionDataPoint? oldest;
+    for (final point in getPoints(seriesName)) {
+      if (oldest == null || point.x < oldest.x || oldest.x.isNaN) {
+        oldest = point;
       }
     }
-    final buffer = _seriesData[seriesName];
-    return buffer?.firstOrNull;
+    return oldest;
   }
 
   /// Get point count for a series.
@@ -426,27 +473,10 @@ class FusionLiveChartController extends ChangeNotifier {
   /// Returns (minX, maxX) or null if series is empty.
   /// For DownsampledPolicy, includes both archive and recent data range.
   (double, double)? getDataRange(String seriesName) {
-    final buffer = _seriesData[seriesName];
-    final archive = _archiveData[seriesName];
-
-    double? minX;
-    double? maxX;
-
-    // Check archive for min
-    if (archive != null && archive.isNotEmpty) {
-      minX = archive.first.x;
-    }
-
-    // Check recent buffer
-    if (buffer != null && buffer.isNotEmpty) {
-      minX ??= buffer.first.x;
-      maxX = buffer.last.x;
-    } else if (archive != null && archive.isNotEmpty) {
-      maxX = archive.last.x;
-    }
-
-    if (minX == null || maxX == null) return null;
-    return (minX, maxX);
+    final oldest = getOldestPoint(seriesName);
+    final latest = getLatestPoint(seriesName);
+    if (oldest == null || latest == null) return null;
+    return (oldest.x, latest.x);
   }
 
   /// Clear data for a specific series, or all series if null.
@@ -456,11 +486,13 @@ class FusionLiveChartController extends ChangeNotifier {
     if (seriesName != null) {
       _seriesData[seriesName]?.clear();
       _archiveData.remove(seriesName);
+      _archivePendingStart.remove(seriesName);
     } else {
       for (final buffer in _seriesData.values) {
         buffer.clear();
       }
       _archiveData.clear();
+      _archivePendingStart.clear();
     }
     _markDirty();
   }
@@ -470,11 +502,13 @@ class FusionLiveChartController extends ChangeNotifier {
   // ===========================================================================
 
   /// Data ingestion rate (points per second) over last [window].
+  ///
+  /// Arrivals are remembered for 5 seconds, which is the longest useful window.
   double getIngestRate(
     String seriesName, {
     Duration window = const Duration(seconds: 5),
   }) {
-    return _ingestTrackers[seriesName]?.rate ?? 0;
+    return _ingestTrackers[seriesName]?.rateOver(window) ?? 0;
   }
 
   /// Total points received since creation (including evicted).
@@ -484,7 +518,7 @@ class FusionLiveChartController extends ChangeNotifier {
 
   /// Points evicted due to retention policy since creation.
   int getPointsEvicted(String seriesName) {
-    return _seriesData[seriesName]?.totalEvicted ?? 0;
+    return _evictedCounts[seriesName] ?? 0;
   }
 
   /// Current memory usage estimate in bytes for a series.
@@ -551,31 +585,13 @@ class FusionLiveChartController extends ChangeNotifier {
   RingBuffer<FusionDataPoint> _getOrCreateBuffer(String seriesName) {
     return _seriesData.putIfAbsent(
       seriesName,
-      () => RingBuffer<FusionDataPoint>(_getBufferCapacity()),
+      // Grows on demand; the retention policy decides how much is kept
+      () => RingBuffer<FusionDataPoint>(64),
     );
   }
 
   IngestRateTracker _getOrCreateIngestTracker(String seriesName) {
     return _ingestTrackers.putIfAbsent(seriesName, IngestRateTracker.new);
-  }
-
-  int _getBufferCapacity() {
-    // Determine buffer capacity based on retention policy
-    switch (_retentionPolicy) {
-      case RollingCountPolicy(maxPoints: final max):
-        return max;
-      case RollingDurationPolicy():
-        // For duration-based, use a reasonable default that can grow
-        return 10000;
-      case UnlimitedPolicy():
-        return 100000; // Practical limit
-      case CombinedPolicy(maxPoints: final max):
-        return max;
-      case DownsampledPolicy(recentMaxPoints: final max):
-        // Use a larger capacity to prevent auto-eviction before archiving.
-        // The _applyDownsampledPolicy method handles the actual eviction/archiving.
-        return (max ?? 10000) * 2;
-    }
   }
 
   FusionDataPoint _sanitizePoint(FusionDataPoint point) {
@@ -649,8 +665,9 @@ class FusionLiveChartController extends ChangeNotifier {
   _DuplicateHandleResult _handleDuplicate(
     FusionDataPoint point,
     RingBuffer<FusionDataPoint> buffer,
+    int existingIndex,
   ) {
-    if (buffer.isEmpty) {
+    if (existingIndex < 0) {
       return _DuplicateHandleResult(
         accepted: true,
         shouldAdd: true,
@@ -658,9 +675,9 @@ class FusionLiveChartController extends ChangeNotifier {
       );
     }
 
-    // Check last point for duplicate
-    final lastPoint = buffer.last;
-    if (lastPoint.x != point.x) {
+    // Check the preceding point for duplicate
+    final existing = buffer[existingIndex];
+    if (existing.x != point.x) {
       return _DuplicateHandleResult(
         accepted: true,
         shouldAdd: true,
@@ -670,8 +687,7 @@ class FusionLiveChartController extends ChangeNotifier {
 
     switch (duplicateTimestampBehavior) {
       case DuplicateTimestampBehavior.replace:
-        // Replace in-place by updating the last element
-        buffer.replaceLast(point);
+        buffer.replaceAt(existingIndex, point);
         return _DuplicateHandleResult(accepted: true, shouldAdd: false);
 
       case DuplicateTimestampBehavior.keepFirst:
@@ -685,9 +701,11 @@ class FusionLiveChartController extends ChangeNotifier {
         );
 
       case DuplicateTimestampBehavior.average:
-        final avgY = (lastPoint.y + point.y) / 2;
+        final count = _sampleCounts[existing] ?? 1;
+        final avgY = (existing.y * count + point.y) / (count + 1);
         final averaged = point.copyWith(y: avgY);
-        buffer.replaceLast(averaged);
+        _sampleCounts[averaged] = count + 1;
+        buffer.replaceAt(existingIndex, averaged);
         return _DuplicateHandleResult(accepted: true, shouldAdd: false);
     }
   }
@@ -711,8 +729,10 @@ class FusionLiveChartController extends ChangeNotifier {
         evictedCount = buffer.removeWhile((point) => point.x < cutoffX);
 
       case UnlimitedPolicy():
-        // No eviction
-        break;
+        while (buffer.length > _unlimitedMaxPoints) {
+          buffer.removeFirst();
+          evictedCount++;
+        }
 
       case CombinedPolicy(maxPoints: final max, maxDuration: final duration):
         // Apply count limit
@@ -732,8 +752,15 @@ class FusionLiveChartController extends ChangeNotifier {
         evictedCount = _applyDownsampledPolicy(seriesName, buffer, policy);
     }
 
+    if (evictedCount == 0) return;
+    _evictedCounts.update(
+      seriesName,
+      (count) => count + evictedCount,
+      ifAbsent: () => evictedCount,
+    );
+
     // Notify if data was evicted while paused
-    if (evictedCount > 0 && _isPaused) {
+    if (_isPaused) {
       onViewedDataEvicted?.call(seriesName, evictedCount);
     }
   }
@@ -773,28 +800,45 @@ class FusionLiveChartController extends ChangeNotifier {
       // Get or create archive for this series
       final archive = _archiveData.putIfAbsent(seriesName, () => []);
 
-      // Downsample the points to archive
-      final downsampled = _downsamplePoints(
-        pointsToArchive,
-        policy.archiveResolution,
-        policy.downsampleMethod,
-      );
-
-      // Merge downsampled points into archive (maintaining sort order)
-      if (archive.isEmpty) {
-        archive.addAll(downsampled);
-      } else {
-        // Insert at the end since new archive points are more recent than existing
-        archive.addAll(downsampled);
-      }
-
-      // Apply archive limit if specified
-      if (policy.maxArchivePoints != null) {
-        while (archive.length > policy.maxArchivePoints!) {
-          archive.removeAt(0); // Remove oldest
-          evictedCount++;
+      // Late points sorted into the front of the buffer may predate the archive
+      var pendingStart = _archivePendingStart[seriesName] ?? 0;
+      for (final point in pointsToArchive) {
+        var index = archive.length;
+        if (outOfOrderBehavior == OutOfOrderBehavior.autoSort) {
+          while (index > 0 && archive[index - 1].x > point.x) {
+            index--;
+          }
         }
+        archive.insert(index, point);
+        if (index < pendingStart) pendingStart++;
       }
+
+      // Points arrive here one by one while streaming, so wait until they
+      // span the archive resolution before downsampling them
+      final resolutionMs = policy.archiveResolution.inMicroseconds / 1000;
+      final pendingSpan = archive.last.x - archive[pendingStart].x;
+      if (!(pendingSpan < resolutionMs)) {
+        final downsampled = _downsamplePoints(
+          archive.sublist(pendingStart),
+          resolutionMs,
+          policy.downsampleMethod,
+        );
+        archive.replaceRange(pendingStart, archive.length, downsampled);
+        pendingStart = archive.length;
+      }
+
+      // Apply archive limit if specified, counting pending points as one
+      if (policy.maxArchivePoints != null) {
+        final hasPending = pendingStart < archive.length;
+        final excess =
+            (pendingStart + (hasPending ? 1 : 0) - policy.maxArchivePoints!)
+                .clamp(0, pendingStart);
+        archive.removeRange(0, excess);
+        pendingStart -= excess;
+        evictedCount += excess;
+      }
+
+      _archivePendingStart[seriesName] = pendingStart;
     }
 
     return evictedCount;
@@ -803,7 +847,7 @@ class FusionLiveChartController extends ChangeNotifier {
   /// Downsamples a list of points according to the specified method and resolution.
   List<FusionDataPoint> _downsamplePoints(
     List<FusionDataPoint> points,
-    Duration archiveResolution,
+    double resolutionMs,
     DownsampleMethod method,
   ) {
     if (points.isEmpty) return [];
@@ -811,9 +855,9 @@ class FusionLiveChartController extends ChangeNotifier {
 
     // Calculate target points based on time range and resolution
     final timeRange = points.last.x - points.first.x;
-    final targetPoints = (timeRange / archiveResolution.inMilliseconds)
-        .ceil()
-        .clamp(2, points.length);
+    final idealPoints = timeRange / resolutionMs;
+    if (!idealPoints.isFinite) return points; // Zero resolution or NaN x
+    final targetPoints = idealPoints.ceil().clamp(2, points.length);
 
     // If we don't need to downsample much, return as-is
     if (targetPoints >= points.length) return points;

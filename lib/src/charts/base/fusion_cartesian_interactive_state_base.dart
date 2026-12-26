@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import '../../configuration/fusion_chart_configuration.dart';
@@ -41,10 +42,20 @@ abstract class FusionCartesianInteractiveStateBase<
   }) : _currentCoordSystem = initialCoordSystem,
        _originalCoordSystem = initialCoordSystem;
 
-  final FusionChartConfiguration config;
+  /// Chart configuration. The chart updates it when its own config changes.
+  FusionChartConfiguration config;
+
+  /// Called when a data point is tapped.
+  void Function(FusionDataPoint point, String seriesName)? onPointTap;
+
+  /// Called when a data point is long-pressed.
+  void Function(FusionDataPoint point, String seriesName)? onPointLongPress;
+
+  /// Whether the chart shows streamed data.
+  bool get isLiveMode => false;
 
   FusionCoordinateSystem _currentCoordSystem;
-  final FusionCoordinateSystem _originalCoordSystem;
+  FusionCoordinateSystem _originalCoordSystem;
   FusionInteractionHandler? _interactionHandler;
 
   /// Provides access to interaction handler for subclasses.
@@ -69,7 +80,14 @@ abstract class FusionCartesianInteractiveStateBase<
   bool _hasActiveZoom = false;
   bool _hasLiveViewport =
       false; // True when setViewportRange is used for live scrolling
+  double _liveMinX = 0;
+  double _liveMaxX = 0;
   double _lastScale = 1.0;
+
+  // Own fields: the Listener overwrites [_lastPointerPosition] before the
+  // gesture recognizers see the same event
+  Offset? _doubleTapPosition;
+  Offset? _lastScaleFocalPoint;
 
   // Timers
   Timer? _tooltipHideTimer;
@@ -117,10 +135,13 @@ abstract class FusionCartesianInteractiveStateBase<
   /// Whether a live viewport is active.
   bool get hasLiveViewport => _hasLiveViewport;
 
-  /// Resets the live viewport flag, allowing coordinate system to be reset.
-  /// Call this when reinitializing or clearing live data.
+  /// Leaves the live viewport and any zoom inside it, allowing the coordinate
+  /// system to be reset.
+  /// Call this when reinitializing, resuming or clearing live data.
   void resetLiveViewport() {
+    cancelZoomAnimation();
     _hasLiveViewport = false;
+    _hasActiveZoom = false;
   }
 
   /// The last pointer position during interaction.
@@ -174,6 +195,11 @@ abstract class FusionCartesianInteractiveStateBase<
 
   @override
   FusionCoordinateSystem get originalCoordSystem => _originalCoordSystem;
+
+  @override
+  double get zoomInXRange => _hasLiveViewport
+      ? math.min(_originalCoordSystem.dataXRange, _liveMaxX - _liveMinX)
+      : _originalCoordSystem.dataXRange;
 
   @override
   set currentCoordSystemValue(FusionCoordinateSystem value) {
@@ -239,11 +265,34 @@ abstract class FusionCartesianInteractiveStateBase<
 
   @override
   void updateCoordinateSystem(FusionCoordinateSystem newCoordSystem) {
+    // A zoom only makes sense for the bounds it was made in, so drop it when
+    // the data range changes (unless a finger is still down on it). Live data
+    // changes all the time, so there the zoom stays.
+    if (!isLiveMode &&
+        !_hasLiveViewport &&
+        !_isPanning &&
+        !_isZooming &&
+        !_hasSameBounds(newCoordSystem, _originalCoordSystem)) {
+      cancelZoomAnimation();
+      _hasActiveZoom = false;
+    }
+
+    // Zoom and pan limits follow the current data. A live viewport may be wider
+    // than the data, so it has to stay reachable too.
+    _originalCoordSystem = _hasLiveViewport
+        ? newCoordSystem.zoom(
+            dataXMin: math.min(newCoordSystem.dataXMin, _liveMinX),
+            dataXMax: math.max(newCoordSystem.dataXMax, _liveMaxX),
+            dataYMin: newCoordSystem.dataYMin,
+            dataYMax: newCoordSystem.dataYMax,
+          )
+        : newCoordSystem;
+
     // Preserve current viewport bounds when:
     // - User is interacting (pan/zoom in progress)
     // - User has zoomed (hasActiveZoom)
-    // - Live scrolling viewport is active (hasLiveViewport)
-    if (isInteracting || _hasActiveZoom || _hasLiveViewport) {
+    // - Live scrolling viewport is active (hasLiveViewport), X only
+    if (isInteracting || _hasActiveZoom) {
       _currentCoordSystem = FusionCoordinateSystem(
         chartArea: newCoordSystem.chartArea,
         dataXMin: _currentCoordSystem.dataXMin,
@@ -256,10 +305,23 @@ abstract class FusionCartesianInteractiveStateBase<
         rebuildInteractionHandler();
       }
     } else {
-      _currentCoordSystem = newCoordSystem;
+      _currentCoordSystem = _hasLiveViewport
+          ? newCoordSystem.zoom(
+              dataXMin: _currentCoordSystem.dataXMin,
+              dataXMax: _currentCoordSystem.dataXMax,
+              dataYMin: newCoordSystem.dataYMin,
+              dataYMax: newCoordSystem.dataYMax,
+            )
+          : newCoordSystem;
       rebuildInteractionHandler();
     }
   }
+
+  bool _hasSameBounds(FusionCoordinateSystem a, FusionCoordinateSystem b) =>
+      a.dataXMin == b.dataXMin &&
+      a.dataXMax == b.dataXMax &&
+      a.dataYMin == b.dataYMin &&
+      a.dataYMax == b.dataYMax;
 
   /// Set the viewport range for live data scrolling.
   ///
@@ -275,6 +337,10 @@ abstract class FusionCartesianInteractiveStateBase<
   }) {
     // Mark that we have an active live viewport (prevents reset during build)
     _hasLiveViewport = true;
+    _liveMinX = minX;
+    _liveMaxX = maxX;
+    // Scrolling replaces an earlier zoom, so Y can follow the data again
+    if (!isInteracting) _hasActiveZoom = false;
 
     _currentCoordSystem = FusionCoordinateSystem(
       chartArea: _currentCoordSystem.chartArea,
@@ -532,11 +598,9 @@ abstract class FusionCartesianInteractiveStateBase<
       _currentCoordSystem.dataYMax,
     );
 
-    final constrainedBounds = _interactionHandler!.constrainBounds(
-      newBounds.xMin,
-      newBounds.xMax,
-      newBounds.yMin,
-      newBounds.yMax,
+    // Panning keeps the zoom level, so only the pan limits apply
+    final constrainedBounds = _interactionHandler!.constrainPanBoundaries(
+      newBounds,
       _originalCoordSystem.dataXMin,
       _originalCoordSystem.dataXMax,
       _originalCoordSystem.dataYMin,
@@ -608,6 +672,7 @@ abstract class FusionCartesianInteractiveStateBase<
 
   @override
   void reset() {
+    cancelZoomAnimation();
     _currentCoordSystem = _originalCoordSystem;
     _hasActiveZoom = false;
     // Clear anchor state
@@ -640,6 +705,8 @@ abstract class FusionCartesianInteractiveStateBase<
   @protected
   void startTooltipHideTimer(Duration delay) {
     _tooltipHideTimer?.cancel();
+    // A pointer pressed before disposal still delivers its up event
+    if (_isDisposed) return;
     _tooltipHideTimer = Timer(delay, () {
       if (!_isPointerDown) {
         hideTooltip();
@@ -667,6 +734,7 @@ abstract class FusionCartesianInteractiveStateBase<
   @protected
   void startCrosshairHideTimer(Duration delay) {
     _crosshairHideTimer?.cancel();
+    if (_isDisposed) return;
     _crosshairHideTimer = Timer(delay, hideCrosshair);
   }
 
@@ -707,6 +775,8 @@ abstract class FusionCartesianInteractiveStateBase<
       config.zoomBehavior.enablePinchZoom,
       config.zoomBehavior.enableDoubleTapZoom,
       config.zoomBehavior.zoomMode,
+      onPointTap != null,
+      onPointLongPress != null,
     );
   }
 
@@ -732,7 +802,7 @@ abstract class FusionCartesianInteractiveStateBase<
     final recognizers = <Type, GestureRecognizerFactory>{};
 
     // Tap recognizer
-    if (config.enableTooltip || config.enableSelection) {
+    if (config.enableTooltip || config.enableSelection || onPointTap != null) {
       recognizers[TapGestureRecognizer] = buildTapRecognizer();
     }
 
@@ -742,7 +812,7 @@ abstract class FusionCartesianInteractiveStateBase<
     }
 
     // Long press for crosshair
-    if (config.enableCrosshair) {
+    if (config.enableCrosshair || onPointLongPress != null) {
       recognizers[LongPressGestureRecognizer] = buildLongPressRecognizer();
     }
 
@@ -767,6 +837,10 @@ abstract class FusionCartesianInteractiveStateBase<
         recognizer.onTapDown = (details) {
           onTapDown(details.localPosition);
         };
+        recognizer.onTapUp = (details) {
+          final hit = findTappedPoint(details.localPosition);
+          if (hit != null) onPointTap?.call(hit.point, hit.seriesName);
+        };
       },
     );
   }
@@ -774,6 +848,13 @@ abstract class FusionCartesianInteractiveStateBase<
   /// Called on tap down. Override for chart-specific tap handling.
   @protected
   void onTapDown(Offset position) {}
+
+  /// Finds the data point at a tapped position. Override for chart-specific hit
+  /// testing.
+  @protected
+  ({FusionDataPoint point, String seriesName})? findTappedPoint(
+    Offset position,
+  ) => null;
 
   /// Builds double-tap gesture recognizer.
   @protected
@@ -783,12 +864,12 @@ abstract class FusionCartesianInteractiveStateBase<
       DoubleTapGestureRecognizer.new,
       (recognizer) {
         recognizer.onDoubleTapDown = (details) {
-          _lastPointerPosition = details.localPosition;
+          _doubleTapPosition = details.localPosition;
         };
         recognizer.onDoubleTap = () {
-          if (_lastPointerPosition != null) {
+          if (_doubleTapPosition != null) {
             handleDoubleTapZoom(
-              _lastPointerPosition!,
+              _doubleTapPosition!,
               hasActiveZoom: _hasActiveZoom,
             );
           }
@@ -806,7 +887,13 @@ abstract class FusionCartesianInteractiveStateBase<
       (recognizer) {
         recognizer
           ..onLongPressStart = (details) {
-            onLongPressStart(details.localPosition);
+            if (config.enableCrosshair) {
+              onLongPressStart(details.localPosition);
+            }
+            final hit = findTappedPoint(details.localPosition);
+            if (hit != null) {
+              onPointLongPress?.call(hit.point, hit.seriesName);
+            }
           }
           ..onLongPressMoveUpdate = (details) {
             onLongPressMoveUpdate(details.localPosition);
@@ -850,7 +937,7 @@ abstract class FusionCartesianInteractiveStateBase<
       (recognizer) {
         recognizer
           ..onStart = (details) {
-            _lastPointerPosition = details.localFocalPoint;
+            _lastScaleFocalPoint = details.localFocalPoint;
             handleScaleStart(details.localFocalPoint);
           }
           ..onUpdate = (details) {
@@ -858,11 +945,11 @@ abstract class FusionCartesianInteractiveStateBase<
               if (!_isPanning) {
                 handlePanStart(details.localFocalPoint);
               }
-              if (_lastPointerPosition != null) {
-                final delta = details.localFocalPoint - _lastPointerPosition!;
+              if (_lastScaleFocalPoint != null) {
+                final delta = details.localFocalPoint - _lastScaleFocalPoint!;
                 handlePanUpdate(delta);
               }
-              _lastPointerPosition = details.localFocalPoint;
+              _lastScaleFocalPoint = details.localFocalPoint;
             } else {
               final scaleDelta = details.scale / _lastScale;
               _lastScale = details.scale;
@@ -876,7 +963,7 @@ abstract class FusionCartesianInteractiveStateBase<
             if (_isZooming) {
               handleScaleEnd();
             }
-            _lastPointerPosition = null;
+            _lastScaleFocalPoint = null;
             _lastScale = 1.0;
           };
       },

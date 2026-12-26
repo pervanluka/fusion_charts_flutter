@@ -195,13 +195,13 @@ class FusionGridLayer extends FusionRenderLayer {
         }
       } else {
         // NUMERIC AXIS: Standard behavior - lines at regular intervals
-        final xInterval =
-            verticalInterval ??
-            xAxisConfig.interval ??
-            _calculateNiceInterval(
-              dataBounds.right - dataBounds.left,
-              xAxisConfig.desiredIntervals,
-            );
+        final xRange = dataBounds.right - dataBounds.left;
+        final xInterval = _limitLineCount(
+          verticalInterval ??
+              xAxisConfig.interval ??
+              _calculateNiceInterval(xRange, xAxisConfig.desiredIntervals),
+          xRange,
+        );
 
         if (xInterval > 0) {
           // Start from nice number
@@ -211,7 +211,7 @@ class FusionGridLayer extends FusionRenderLayer {
           double currentX = startX;
           int iterations = 0;
 
-          while (currentX <= dataBounds.right && iterations < _maxIterations) {
+          while (currentX <= dataBounds.right && iterations <= _maxIterations) {
             final screenX = context.dataXToScreenX(currentX).roundToDouble();
             canvas.drawLine(
               Offset(screenX, chartArea.top),
@@ -225,13 +225,6 @@ class FusionGridLayer extends FusionRenderLayer {
 
         // Minor grid lines for X-axis (only for numeric axis)
         if (xAxisConfig.showMinorGrid) {
-          final xInterval =
-              verticalInterval ??
-              xAxisConfig.interval ??
-              _calculateNiceInterval(
-                dataBounds.right - dataBounds.left,
-                xAxisConfig.desiredIntervals,
-              );
           _renderMinorGridLines(
             canvas,
             context,
@@ -258,13 +251,13 @@ class FusionGridLayer extends FusionRenderLayer {
         strokeCap: StrokeCap.square,
       );
 
-      final yInterval =
-          horizontalInterval ??
-          yAxisConfig.interval ??
-          _calculateNiceInterval(
-            dataBounds.bottom - dataBounds.top,
-            yAxisConfig.desiredIntervals,
-          );
+      final yRange = dataBounds.bottom - dataBounds.top;
+      final yInterval = _limitLineCount(
+        horizontalInterval ??
+            yAxisConfig.interval ??
+            _calculateNiceInterval(yRange, yAxisConfig.desiredIntervals),
+        yRange,
+      );
 
       if (yInterval > 0) {
         // Start from nice number
@@ -274,7 +267,7 @@ class FusionGridLayer extends FusionRenderLayer {
         double currentY = startY;
         int iterations = 0;
 
-        while (currentY <= dataBounds.bottom && iterations < _maxIterations) {
+        while (currentY <= dataBounds.bottom && iterations <= _maxIterations) {
           final screenY = context.dataYToScreenY(currentY).roundToDouble();
           canvas.drawLine(
             Offset(yAxisX, screenY),
@@ -337,7 +330,7 @@ class FusionGridLayer extends FusionRenderLayer {
     double current = startVal;
     int iterations = 0;
 
-    while (current <= dataMax && iterations < _maxIterations * 5) {
+    while (current <= dataMax && iterations <= (_maxIterations + 1) * 5) {
       // Skip if it's on a major line
       final isOnMajor =
           (current / majorInterval - (current / majorInterval).round()).abs() <
@@ -367,6 +360,14 @@ class FusionGridLayer extends FusionRenderLayer {
     }
 
     context.returnPaint(paint);
+  }
+
+  /// Widens [interval] to a multiple that needs at most [_maxIterations] steps,
+  /// so a dense grid gets sparser instead of stopping partway.
+  double _limitLineCount(double interval, double range) {
+    final steps = range / interval;
+    if (!steps.isFinite || steps <= _maxIterations) return interval;
+    return interval * (steps / _maxIterations).ceil();
   }
 
   double _calculateNiceInterval(double range, int desiredIntervals) {
@@ -598,6 +599,7 @@ class FusionAxisLayer extends FusionRenderLayer {
 
       textPainter.paint(canvas, offset);
     }
+    textPainter.dispose();
   }
 
   void _renderTicks(
@@ -884,6 +886,7 @@ class FusionAxisLayer extends FusionRenderLayer {
         }
       }
     }
+    textPainter.dispose();
   }
 
   @override

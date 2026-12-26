@@ -39,16 +39,17 @@ sealed class RetentionPolicy {
   const factory RetentionPolicy.rollingDuration(Duration duration) =
       RollingDurationPolicy;
 
-  /// Keep all data points. Use with caution!
+  /// Keep all data points, up to a safety limit of 100,000 per series.
   ///
-  /// Memory usage: Unbounded, grows indefinitely.
+  /// Beyond that limit the oldest points are evicted, and counted by
+  /// `FusionLiveChartController.getPointsEvicted`. Use [rollingCount] with a
+  /// larger count if you need more.
   ///
   /// Best for: Short sessions where you need complete history.
   ///
   /// Warning: Only use for:
   /// - Short sessions (< 1 hour at low frequency)
   /// - Low-frequency data (< 1 Hz)
-  /// - When you need to export complete session data
   const factory RetentionPolicy.unlimited() = UnlimitedPolicy;
 
   /// Combined count and duration limit.
@@ -227,11 +228,14 @@ class DownsampledPolicy extends RetentionPolicy {
   final int? recentMaxPoints;
 
   /// Resolution for archived (older) data.
-  /// One representative point is kept per this duration.
+  ///
+  /// Archived points stay at full resolution until they span this duration,
+  /// then they are reduced to about one point per duration.
   final Duration archiveResolution;
 
   /// Maximum points to keep in the archive buffer.
-  /// If null, archive grows indefinitely.
+  /// If null, archive grows indefinitely. Points still waiting to be
+  /// downsampled count as one.
   final int? maxArchivePoints;
 
   /// Method to use when downsampling to archive.

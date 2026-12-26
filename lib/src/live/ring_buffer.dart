@@ -1,5 +1,7 @@
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart' show internal;
+
 /// Efficient circular buffer for live data storage.
 ///
 /// O(1) insert, O(1) access, fixed memory footprint.
@@ -21,14 +23,14 @@ class RingBuffer<T> extends IterableBase<T> {
   /// Creates a ring buffer with the given [capacity].
   ///
   /// [capacity] must be greater than 0.
-  RingBuffer(this.capacity)
+  RingBuffer(int capacity)
     : assert(capacity > 0, 'Capacity must be positive'),
       _buffer = List<T?>.filled(capacity, null);
 
   /// The maximum number of items this buffer can hold.
-  final int capacity;
+  int get capacity => _buffer.length;
 
-  final List<T?> _buffer;
+  List<T?> _buffer;
   int _head = 0; // Index of oldest element
   int _tail = 0; // Index where next element will be written
   int _count = 0;
@@ -362,6 +364,18 @@ class RingBuffer<T> extends IterableBase<T> {
         _totalEvicted + (_count > newCapacity ? _count - newCapacity : 0);
 
     return newBuffer;
+  }
+
+  /// Doubles the capacity in place, so existing views stay connected.
+  @internal
+  void grow() {
+    final items = List<T?>.filled(capacity * 2, null);
+    for (int i = 0; i < _count; i++) {
+      items[i] = this[i];
+    }
+    _buffer = items;
+    _head = 0;
+    _tail = _count;
   }
 
   // ---------------------------------------------------------------------------

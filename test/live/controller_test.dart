@@ -831,7 +831,7 @@ void main() {
         final range = controller.getDataRange('s');
         expect(range, isNotNull);
         expect(range!.$1, 10.0);
-        expect(range.$2, 30.0);
+        expect(range.$2, 50.0);
       });
 
       test('getDataRange returns null for empty series', () {

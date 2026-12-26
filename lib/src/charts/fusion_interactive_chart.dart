@@ -11,6 +11,7 @@ import '../rendering/fusion_interaction_handler.dart';
 import '../series/series_with_data_points.dart';
 import '../utils/fusion_desktop_helper.dart';
 import 'base/fusion_cartesian_interactive_state_base.dart';
+import 'base/fusion_series_data.dart';
 import 'mixins/fusion_live_chart_mixin.dart';
 
 /// State manager for interactive chart features.
@@ -28,9 +29,9 @@ class FusionInteractiveChartState
   FusionInteractiveChartState({
     required super.config,
     required super.initialCoordSystem,
-    required this.series,
+    required List<SeriesWithDataPoints> series,
     this.isLiveMode = false,
-  });
+  }) : _series = series;
 
   /// Whether this chart is in live streaming mode.
   ///
@@ -42,13 +43,23 @@ class FusionInteractiveChartState
   /// - Tooltip finds nearest point by 2D distance (both X and Y)
   /// - Standard tooltip behavior
   @override
-  final bool isLiveMode;
+  bool isLiveMode;
 
   /// The current series data.
   ///
   /// For live charts, update this property then call [updateLiveTooltip]
   /// after viewport is updated for proper tooltip updates.
-  List<SeriesWithDataPoints> series;
+  List<SeriesWithDataPoints> get series => _series;
+  List<SeriesWithDataPoints> _series;
+
+  set series(List<SeriesWithDataPoints> value) {
+    _series = value;
+    // Point the last selection at the new version of the same series
+    final selectedName = _lastSelectedSeries?.name;
+    _lastSelectedSeries = value
+        .where((s) => s.name == selectedName)
+        .firstOrNull;
+  }
 
   // Crosshair state
   FusionDataPoint? _crosshairPoint;
@@ -105,7 +116,11 @@ class FusionInteractiveChartState
   }
 
   List<FusionDataPoint> get _allDataPoints {
-    return series.where((s) => s.visible).expand((s) => s.dataPoints).toList();
+    return series
+        .where((s) => s.visible)
+        .expand((s) => s.dataPoints)
+        .where(isFinitePoint)
+        .toList();
   }
 
   /// Finds the nearest data point by screen X position with dynamic threshold.
@@ -153,7 +168,7 @@ class FusionInteractiveChartState
     double screenX,
     double? screenY,
   ) {
-    final points = singleSeries.dataPoints;
+    final points = singleSeries.dataPoints.where(isFinitePoint).toList();
     if (points.isEmpty) return null;
 
     // Track which series was selected
@@ -336,9 +351,10 @@ class FusionInteractiveChartState
   /// If X is outside the data range, returns the nearest endpoint.
   /// Returns both the interpolated Y and the nearest actual data point.
   ({double y, FusionDataPoint point})? _interpolateYAtX(
-    List<FusionDataPoint> points,
+    List<FusionDataPoint> allPoints,
     double targetX,
   ) {
+    final points = allPoints.where(isFinitePoint).toList();
     if (points.isEmpty) return null;
     if (points.length == 1) {
       return (y: points.first.y, point: points.first);
@@ -1081,8 +1097,10 @@ class FusionInteractiveChartState
       _showTooltipEnhanced(point, position, wasLongPress);
     } else {
       _tooltipShowTimer?.cancel();
+      final wasPointerDown = isPointerDown;
       _tooltipShowTimer = Timer(delay, () {
-        if (isPointerDown) {
+        // A press must still be held; a hover has no pointer down at all
+        if (isPointerDown || !wasPointerDown) {
           _showTooltipEnhanced(point, position, wasLongPress);
         }
       });
@@ -1138,10 +1156,10 @@ class FusionInteractiveChartState
   }
 
   void _hideTooltipAnimated() {
+    _tooltipShowTimer?.cancel();
     if (tooltipData == null) return;
 
     cancelTooltipHideTimer();
-    _tooltipShowTimer?.cancel();
 
     // Clear probe mode
     clearProbePosition();
@@ -1188,7 +1206,8 @@ class FusionInteractiveChartState
 
   @override
   void hideTooltip() {
-    // Cancel both timers to ensure no stale callbacks
+    // Cancel all timers to ensure no stale callbacks
+    _tooltipShowTimer?.cancel();
     _tooltipAutoHideTimer?.cancel();
     _tooltipAutoHideTimer = null;
     cancelTooltipHideTimer(); // Base class timer
@@ -1308,6 +1327,18 @@ class FusionInteractiveChartState
   @override
   void onTapDown(Offset position) {
     interactionHandler?.handleTapDown(position, _allDataPoints);
+  }
+
+  @override
+  ({FusionDataPoint point, String seriesName})? findTappedPoint(
+    Offset position,
+  ) {
+    // Same lookup as the tooltip, so both always agree on the point
+    final point = series.where((s) => s.visible).length > 1
+        ? findPointAtScreenX(position.dx, screenY: position.dy)
+        : interactionHandler?.findNearestPoint(_allDataPoints, position);
+    if (point == null) return null;
+    return (point: point, seriesName: _findSeriesForPoint(point).name);
   }
 
   @override

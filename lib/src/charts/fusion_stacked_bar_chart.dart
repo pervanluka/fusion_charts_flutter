@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../configuration/fusion_axis_configuration.dart';
@@ -9,6 +11,7 @@ import '../configuration/fusion_stacked_tooltip_builder.dart';
 import '../configuration/fusion_tooltip_configuration.dart';
 import '../configuration/fusion_zoom_configuration.dart';
 import '../controllers/fusion_chart_controller.dart';
+import '../core/enums/interaction_anchor_mode.dart';
 import '../data/fusion_data_point.dart';
 import '../rendering/engine/fusion_paint_pool.dart';
 import '../rendering/engine/fusion_shader_cache.dart';
@@ -19,6 +22,7 @@ import '../series/fusion_stacked_bar_series.dart';
 import '../utils/chart_bounds_calculator.dart';
 import '../utils/fusion_margin_calculator.dart';
 import 'base/fusion_chart_header.dart';
+import 'base/fusion_series_data.dart';
 import 'fusion_stacked_bar_interactive_state.dart';
 
 /// A professional stacked bar chart widget.
@@ -134,14 +138,12 @@ class FusionStackedBarChart extends StatefulWidget {
 class _FusionStackedBarChartState extends State<FusionStackedBarChart>
     with TickerProviderStateMixin {
   late AnimationController _animationController;
-  late Animation<double> _animation;
+  late CurvedAnimation _animation;
   late FusionStackedBarInteractiveState _interactiveState;
   final FusionPaintPool _paintPool = FusionPaintPool();
   final FusionShaderCache _shaderCache = FusionShaderCache();
 
   FusionCoordinateSystem? _coordSystem;
-  Size? _cachedSize;
-  int? _cachedSeriesHash;
 
   /// Gets the stacked bar specific configuration or defaults.
   FusionStackedBarChartConfiguration get _stackedConfig {
@@ -170,6 +172,9 @@ class _FusionStackedBarChartState extends State<FusionStackedBarChart>
       padding: config?.padding ?? const EdgeInsets.all(4),
       animationDuration: config?.animationDuration,
       animationCurve: config?.animationCurve,
+      interactionAnchorMode:
+          config?.interactionAnchorMode ?? InteractionAnchorMode.screenPosition,
+      enableBorder: config?.enableBorder ?? false,
     );
   }
 
@@ -182,11 +187,11 @@ class _FusionStackedBarChartState extends State<FusionStackedBarChart>
   }
 
   void _attachController() {
-    widget.controller?.attach(_interactiveState);
+    widget.controller?.attach(_interactiveState, deferNotification: true);
   }
 
-  void _detachController() {
-    widget.controller?.detach();
+  void _detachController(FusionChartController? controller) {
+    controller?.detach(state: _interactiveState, deferNotification: true);
   }
 
   void _initAnimation() {
@@ -221,63 +226,38 @@ class _FusionStackedBarChartState extends State<FusionStackedBarChart>
       series: widget.series,
       isStacked100: config.isStacked100,
     );
-    _interactiveState.initialize();
-    _interactiveState.addListener(_onInteractionChanged);
+    _interactiveState
+      ..onPointTap = widget.onBarTap
+      ..onPointLongPress = widget.onBarLongPress
+      ..initialize()
+      ..addListener(_onInteractionChanged);
   }
 
   FusionCoordinateSystem _createPlaceholderCoordSystem() {
-    final config = _stackedConfig;
-    final stackedMaxY = _getStackedMaxY();
-
-    double niceMaxY;
-    if (config.isStacked100) {
-      niceMaxY = 100.0;
-    } else {
-      final yBounds = ChartBoundsCalculator.calculateNiceYBounds(
-        dataMinY: 0,
-        dataMaxY: stackedMaxY,
-        yAxisConfig: widget.yAxis,
-        startFromZero: true,
-      );
-      niceMaxY = yBounds.maxY;
-    }
+    final yBounds = _calculateYBounds();
 
     return FusionCoordinateSystem(
       chartArea: const Rect.fromLTWH(60, 10, 300, 200),
       dataXMin: -0.5,
-      dataXMax: _getMaxPointCount() - 0.5,
-      dataYMin: 0,
-      dataYMax: niceMaxY,
+      dataXMax: math.max(categoryPoints(widget.series).length, 1) - 0.5,
+      dataYMin: yBounds.minY,
+      dataYMax: yBounds.maxY,
     );
   }
 
-  int _getMaxPointCount() {
-    int max = 0;
-    for (final series in widget.series) {
-      if (series.dataPoints.length > max) {
-        max = series.dataPoints.length;
-      }
-    }
-    return max > 0 ? max : 1;
-  }
-
-  double _getStackedMaxY() {
-    if (widget.series.isEmpty) return 100;
-
-    final pointCount = widget.series.first.dataPoints.length;
-    double maxSum = 0;
-
-    for (int i = 0; i < pointCount; i++) {
-      double sum = 0;
-      for (final series in widget.series) {
-        if (i < series.dataPoints.length) {
-          sum += series.dataPoints[i].y;
-        }
-      }
-      if (sum > maxSum) maxSum = sum;
+  ({double minY, double maxY}) _calculateYBounds() {
+    final range = stackedValueRange(widget.series);
+    if (_stackedConfig.isStacked100) {
+      return (minY: range.min < 0 ? -100.0 : 0.0, maxY: 100.0);
     }
 
-    return maxSum > 0 ? maxSum : 100;
+    final isEmpty = range.min == 0 && range.max == 0;
+    return ChartBoundsCalculator.calculateNiceYBounds(
+      dataMinY: range.min,
+      dataMaxY: isEmpty ? 100 : range.max,
+      yAxisConfig: widget.yAxis,
+      startFromZero: true,
+    );
   }
 
   void _onInteractionChanged() {
@@ -290,30 +270,41 @@ class _FusionStackedBarChartState extends State<FusionStackedBarChart>
   void didUpdateWidget(FusionStackedBarChart oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.series != oldWidget.series ||
-        widget.config != oldWidget.config) {
-      _cachedSize = null;
-      _cachedSeriesHash = null;
+    final config = _stackedConfig;
+    _interactiveState
+      ..config = config
+      ..series = widget.series
+      ..isStacked100 = config.isStacked100
+      ..onPointTap = widget.onBarTap
+      ..onPointLongPress = widget.onBarLongPress;
 
-      _animationController.reset();
-      _animationController.forward();
+    if (isAnimationConfigChange(widget.config, oldWidget.config)) {
+      _animation.dispose();
+      _animationController.dispose();
+      _initAnimation();
+    }
 
-      _detachController();
-      _interactiveState.dispose();
-      _initInteractiveState();
-      _attachController();
+    if (widget.series != oldWidget.series &&
+        !hasSameSeriesData(widget.series, oldWidget.series)) {
+      // The shown values are outdated
+      _interactiveState
+        ..hideTooltip()
+        ..hideCrosshair();
+
+      if (config.enableAnimation) _animationController.forward(from: 0);
     }
 
     // Handle controller changes
     if (widget.controller != oldWidget.controller) {
-      oldWidget.controller?.detach();
-      widget.controller?.attach(_interactiveState);
+      _detachController(oldWidget.controller);
+      _attachController();
     }
   }
 
   @override
   void dispose() {
-    _detachController();
+    _detachController(widget.controller);
+    _animation.dispose();
     _animationController.dispose();
     _interactiveState.dispose();
     super.dispose();
@@ -478,38 +469,16 @@ class _FusionStackedBarChartState extends State<FusionStackedBarChart>
   }
 
   void _updateCoordinateSystem(Size size) {
-    final seriesHash = _calculateSeriesHash();
-
-    if (_cachedSize == size &&
-        _cachedSeriesHash == seriesHash &&
-        _coordSystem != null) {
-      return;
-    }
-
     final config = _stackedConfig;
 
-    final pointCount = widget.series.isNotEmpty
-        ? widget.series.first.dataPoints.length
-        : 1;
+    final pointCount = math.max(categoryPoints(widget.series).length, 1);
 
     // Coordinate system uses -0.5 to pointCount-0.5 for bar centering
     const minX = -0.5;
     final maxX = pointCount - 0.5;
-    const minY = 0.0;
 
     // Calculate nice Y-axis bounds using shared utility
-    double maxY;
-    if (config.isStacked100) {
-      maxY = 100.0;
-    } else {
-      final yBounds = ChartBoundsCalculator.calculateNiceYBounds(
-        dataMinY: 0,
-        dataMaxY: _getStackedMaxY(),
-        yAxisConfig: widget.yAxis,
-        startFromZero: true,
-      );
-      maxY = yBounds.maxY;
-    }
+    final (:minY, :maxY) = _calculateYBounds();
 
     // For margin calculation, use actual label positions (0 to pointCount-1)
     // This ensures correct label width calculations
@@ -541,22 +510,5 @@ class _FusionStackedBarChartState extends State<FusionStackedBarChart>
       dataYMin: minY,
       dataYMax: maxY,
     );
-
-    _cachedSize = size;
-    _cachedSeriesHash = seriesHash;
-  }
-
-  int _calculateSeriesHash() {
-    final config = _stackedConfig;
-    int hash = config.isStacked100.hashCode;
-    for (final s in widget.series) {
-      hash ^= s.visible.hashCode;
-      hash ^= s.dataPoints.length.hashCode;
-      if (s.dataPoints.isNotEmpty) {
-        hash ^= s.dataPoints.first.hashCode;
-        hash ^= s.dataPoints.last.hashCode;
-      }
-    }
-    return hash;
   }
 }

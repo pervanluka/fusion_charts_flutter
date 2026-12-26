@@ -88,6 +88,7 @@ class FusionAxisConfiguration {
   ///
   /// ```dart
   /// // DateTime axis for time series
+  /// // (import this library with `hide DateFormat` to use intl's DateFormat)
   /// FusionAxisConfiguration(
   ///   axisType: FusionDateTimeAxis(
   ///     min: DateTime(2024, 1, 1),
@@ -634,29 +635,85 @@ class FusionAxisConfiguration {
         other.max == max &&
         other.interval == interval &&
         other.title == title &&
+        other.labelFormatter == labelFormatter &&
+        other.labelStyle == labelStyle &&
+        other.labelRotation == labelRotation &&
+        other.labelAlignment == labelAlignment &&
         other.visible == visible &&
         other.autoRange == autoRange &&
         other.autoInterval == autoInterval &&
-        other.position == position &&
+        other.includeZero == includeZero &&
+        other.desiredTickCount == desiredTickCount &&
         other.desiredIntervals == desiredIntervals &&
+        other.useAbbreviation == useAbbreviation &&
+        other.useScientificNotation == useScientificNotation &&
+        other.showGrid == showGrid &&
+        other.showMinorGrid == showMinorGrid &&
+        other.showMinorTicks == showMinorTicks &&
+        other.showTicks == showTicks &&
+        other.showLabels == showLabels &&
+        other.showAxisLine == showAxisLine &&
+        other.position == position &&
+        other.majorTickColor == majorTickColor &&
+        other.majorTickWidth == majorTickWidth &&
+        other.majorTickLength == majorTickLength &&
+        other.minorTickColor == minorTickColor &&
+        other.minorTickWidth == minorTickWidth &&
+        other.minorTickLength == minorTickLength &&
+        other.majorGridColor == majorGridColor &&
+        other.majorGridWidth == majorGridWidth &&
+        other.minorGridColor == minorGridColor &&
+        other.minorGridWidth == minorGridWidth &&
+        other.axisLineColor == axisLineColor &&
+        other.axisLineWidth == axisLineWidth &&
+        other.rangePadding == rangePadding &&
+        other.edgeLabelPlacement == edgeLabelPlacement &&
         other.labelGenerator == labelGenerator;
   }
 
   @override
   int get hashCode {
-    return Object.hash(
+    return Object.hashAll([
       axisType,
       min,
       max,
       interval,
       title,
+      labelFormatter,
+      labelStyle,
+      labelRotation,
+      labelAlignment,
       visible,
       autoRange,
       autoInterval,
-      position,
+      includeZero,
+      desiredTickCount,
       desiredIntervals,
+      useAbbreviation,
+      useScientificNotation,
+      showGrid,
+      showMinorGrid,
+      showMinorTicks,
+      showTicks,
+      showLabels,
+      showAxisLine,
+      position,
+      majorTickColor,
+      majorTickWidth,
+      majorTickLength,
+      minorTickColor,
+      minorTickWidth,
+      minorTickLength,
+      majorGridColor,
+      majorGridWidth,
+      minorGridColor,
+      minorGridWidth,
+      axisLineColor,
+      axisLineWidth,
+      rangePadding,
+      edgeLabelPlacement,
       labelGenerator,
-    );
+    ]);
   }
 }
 

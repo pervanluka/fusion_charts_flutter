@@ -517,23 +517,18 @@ void main() {
       expect(axis == 'not an axis', isFalse);
     });
 
-    test(
-      'axes with same values but different dateFormat are equal (not in equality)',
-      () {
-        // Note: dateFormat is not included in equality check based on the implementation
-        final axis1 = FusionDateTimeAxis(
-          min: DateTime(2024, 1, 1),
-          dateFormat: DateFormat('yyyy-MM-dd'),
-        );
-        final axis2 = FusionDateTimeAxis(
-          min: DateTime(2024, 1, 1),
-          dateFormat: DateFormat('dd/MM/yyyy'),
-        );
+    test('axes with same values but different dateFormat are not equal', () {
+      final axis1 = FusionDateTimeAxis(
+        min: DateTime(2024, 1, 1),
+        dateFormat: DateFormat('yyyy-MM-dd'),
+      );
+      final axis2 = FusionDateTimeAxis(
+        min: DateTime(2024, 1, 1),
+        dateFormat: DateFormat('dd/MM/yyyy'),
+      );
 
-        // Based on the equality implementation, dateFormat is NOT part of equality
-        expect(axis1, equals(axis2));
-      },
-    );
+      expect(axis1, isNot(equals(axis2)));
+    });
   });
 
   // ===========================================================================

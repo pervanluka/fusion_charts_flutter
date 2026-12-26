@@ -106,12 +106,19 @@ class FusionPieChart extends StatefulWidget {
   final FusionChartController? controller;
 
   /// Callback when a segment is tapped.
+  ///
+  /// `index` is the position in `series.dataPoints`, also when slices are
+  /// sorted. The grouped "Other" slice is reported as `-1`.
   final void Function(int index, FusionPieSeries series)? onSegmentTap;
 
   /// Callback when a segment is long-pressed.
+  ///
+  /// `index` follows the same convention as [onSegmentTap].
   final void Function(int index, FusionPieSeries series)? onSegmentLongPress;
 
   /// Callback when selection changes.
+  ///
+  /// Indices follow the same convention as [onSegmentTap].
   final void Function(Set<int> selectedIndices)? onSelectionChanged;
 
   @override
@@ -121,7 +128,7 @@ class FusionPieChart extends StatefulWidget {
 class _FusionPieChartState extends State<FusionPieChart>
     with TickerProviderStateMixin {
   late AnimationController _animationController;
-  late Animation<double> _animation;
+  late CurvedAnimation _animation;
   late FusionPieInteractiveState _interactiveState;
 
   final FusionPaintPool _paintPool = FusionPaintPool();
@@ -195,16 +202,30 @@ class _FusionPieChartState extends State<FusionPieChart>
   void didUpdateWidget(FusionPieChart oldWidget) {
     super.didUpdateWidget(oldWidget);
 
-    if (widget.series != oldWidget.series ||
-        widget.config != oldWidget.config) {
-      _animationController.reset();
-      _animationController.forward();
+    final oldConfig = oldWidget.config ?? const FusionPieChartConfiguration();
+    _animationController.duration = _config.enableAnimation
+        ? _config.effectiveAnimationDuration
+        : Duration.zero;
+    _animation.curve = _config.effectiveAnimationCurve;
 
-      _detachController();
-      _interactiveState.dispose();
-      _initInteractiveState();
-      _attachController();
+    if (!_config.enableAnimation) {
+      _animationController.value = 1.0;
+    } else if (!oldConfig.enableAnimation ||
+        _config.animationType != oldConfig.animationType ||
+        widget.series.visible != oldWidget.series.visible ||
+        widget.series.sliceCount != oldWidget.series.sliceCount) {
+      // Value or styling updates repaint without replaying the entry animation
+      _animationController.forward(from: 0);
     }
+
+    _interactiveState.update(
+      config: _config,
+      series: widget.series,
+      palette: _palette,
+      onSegmentTap: widget.onSegmentTap,
+      onSegmentLongPress: widget.onSegmentLongPress,
+      onSelectionChanged: widget.onSelectionChanged,
+    );
 
     // Handle controller changes
     if (widget.controller != oldWidget.controller) {
@@ -301,12 +322,14 @@ class _FusionPieChartState extends State<FusionPieChart>
 
     // 2. Center widget from series (for donut)
     if (widget.series.isDonut && widget.series.centerWidget != null) {
+      final innerRadius =
+          layout.availableRadius * _config.resolveInnerRadius(widget.series);
       layers.add(
         Positioned(
-          left: layout.center.dx - layout.innerRadius,
-          top: layout.center.dy - layout.innerRadius,
-          width: layout.innerRadius * 2,
-          height: layout.innerRadius * 2,
+          left: layout.center.dx - innerRadius,
+          top: layout.center.dy - innerRadius,
+          width: innerRadius * 2,
+          height: innerRadius * 2,
           child: Center(child: widget.series.centerWidget),
         ),
       );
@@ -497,14 +520,13 @@ class _FusionPieChartState extends State<FusionPieChart>
     double centerX = size.width / 2;
     double centerY = size.height / 2;
 
-    // Adjust for legend
+    // Adjust for legend. The chart is laid out next to the legend, so its
+    // local origin already accounts for a left or top legend.
     switch (_config.legendPosition) {
       case LegendPosition.left:
-        centerX += (legendSpace + _config.legendSpacing) / 2;
       case LegendPosition.right:
         centerX -= (legendSpace + _config.legendSpacing) / 2;
       case LegendPosition.top:
-        centerY += (legendSpace + _config.legendSpacing) / 2;
       case LegendPosition.bottom:
         centerY -= (legendSpace + _config.legendSpacing) / 2;
       case LegendPosition.none:
@@ -572,7 +594,9 @@ class _FusionPieChartState extends State<FusionPieChart>
         label: segment.label ?? 'Segment ${segment.index}',
         value: segment.value,
         percentage: segment.percentage,
-        isSelected: _interactiveState.selectedIndices.contains(segment.index),
+        isSelected: _interactiveState.selectedIndices.contains(
+          segment.originalIndex,
+        ),
         iconSize: _config.legendIconSize,
         iconShape: _config.legendIconShape,
         textStyle: _config.legendTextStyle ?? _theme.legendStyle,
@@ -582,9 +606,9 @@ class _FusionPieChartState extends State<FusionPieChart>
         iconCornerRadius: _theme.legendIconCornerRadius,
         showValue: _config.showLegendValues,
         showPercentage: _config.showLegendPercentages,
-        onTap: () {
-          _interactiveState.selectSegment(segment.index);
-        },
+        onTap: _config.enableSelection && segment.dataPoint.enabled
+            ? () => _interactiveState.selectSegment(segment.originalIndex)
+            : null,
       );
     }).toList();
 
@@ -709,7 +733,7 @@ class _LegendItem extends StatelessWidget {
   final double iconCornerRadius;
   final bool showValue;
   final bool showPercentage;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

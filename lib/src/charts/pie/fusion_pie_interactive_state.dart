@@ -10,7 +10,6 @@ import '../../configuration/fusion_pie_chart_configuration.dart';
 import '../../configuration/fusion_tooltip_configuration.dart';
 import '../../core/enums/fusion_tooltip_activation_mode.dart';
 import '../../data/fusion_data_point.dart';
-import '../../data/fusion_pie_data_point.dart';
 import '../../rendering/fusion_coordinate_system.dart';
 import '../../rendering/polar/fusion_pie_segment.dart';
 import '../../series/fusion_pie_series.dart';
@@ -37,9 +36,9 @@ class FusionPieInteractiveState extends ChangeNotifier
     this.onSelectionChanged,
   });
 
-  final FusionPieChartConfiguration config;
-  final FusionPieSeries series;
-  final FusionColorPalette palette;
+  FusionPieChartConfiguration config;
+  FusionPieSeries series;
+  FusionColorPalette palette;
 
   /// Gets the tooltip behavior from config.
   FusionTooltipBehavior get _tooltipBehavior => config.tooltipBehavior;
@@ -48,9 +47,9 @@ class FusionPieInteractiveState extends ChangeNotifier
   // EXTERNAL CALLBACKS (from widget)
   // ===========================================================================
 
-  final void Function(int index, FusionPieSeries series)? onSegmentTap;
-  final void Function(int index, FusionPieSeries series)? onSegmentLongPress;
-  final void Function(Set<int> selectedIndices)? onSelectionChanged;
+  void Function(int index, FusionPieSeries series)? onSegmentTap;
+  void Function(int index, FusionPieSeries series)? onSegmentLongPress;
+  void Function(Set<int> selectedIndices)? onSelectionChanged;
 
   // ===========================================================================
   // LAYOUT STATE
@@ -72,13 +71,20 @@ class FusionPieInteractiveState extends ChangeNotifier
 
   // ===========================================================================
   // INTERACTION STATE
+  //
+  // All indices are original data point indices (-1 = grouped "Other"), so
+  // they stay valid when values change and slices are re-sorted.
   // ===========================================================================
 
   final Set<int> _selectedIndices = {};
   Set<int> get selectedIndices => Set.unmodifiable(_selectedIndices);
 
   final Set<int> _explodedIndices = {};
-  Set<int> get explodedIndices => Set.unmodifiable(_explodedIndices);
+  Set<int> get explodedIndices => Set.unmodifiable({
+    ..._explodedIndices,
+    if (config.explodeOnSelection) ..._selectedIndices,
+    if (config.explodeOnHover && _hoveredIndex != null) _hoveredIndex!,
+  });
 
   int? _hoveredIndex;
   int? get hoveredIndex => _hoveredIndex;
@@ -88,6 +94,7 @@ class FusionPieInteractiveState extends ChangeNotifier
   // ===========================================================================
 
   PieTooltipData? _tooltipData;
+  int? _tooltipSegmentIndex;
   double _tooltipOpacity = 0.0;
   bool _isPointerDown = false;
   DateTime? _pointerDownTime;
@@ -167,6 +174,69 @@ class FusionPieInteractiveState extends ChangeNotifier
   }
 
   // ===========================================================================
+  // WIDGET UPDATE
+  // ===========================================================================
+
+  /// Applies a new widget configuration.
+  ///
+  /// Selection, hover and tooltip survive as long as the slices they refer to
+  /// do. Does not notify: the widget is already rebuilding.
+  void update({
+    required FusionPieChartConfiguration config,
+    required FusionPieSeries series,
+    required FusionColorPalette palette,
+    void Function(int index, FusionPieSeries series)? onSegmentTap,
+    void Function(int index, FusionPieSeries series)? onSegmentLongPress,
+    void Function(Set<int> selectedIndices)? onSelectionChanged,
+  }) {
+    this.onSegmentTap = onSegmentTap;
+    this.onSegmentLongPress = onSegmentLongPress;
+    this.onSelectionChanged = onSelectionChanged;
+
+    if (identical(config, this.config) && identical(series, this.series)) {
+      return;
+    }
+
+    final keepInteraction =
+        series.sliceCount == this.series.sliceCount &&
+        config.enableSelection == this.config.enableSelection &&
+        config.selectionMode == this.config.selectionMode &&
+        config.enableHover == this.config.enableHover &&
+        config.enableTooltip == this.config.enableTooltip;
+    final seriesChanged = !identical(series, this.series);
+
+    this.config = config;
+    this.series = series;
+    this.palette = palette;
+
+    if (seriesChanged) initialize();
+    if (!keepInteraction) {
+      _tooltipShowTimer?.cancel();
+      _tooltipHideTimer?.cancel();
+      _selectionClearTimer?.cancel();
+      _selectedIndices.clear();
+      _hoveredIndex = null;
+      _tooltipSegmentIndex = null;
+    }
+
+    // Equal data points may still carry new callbacks
+    _segmentCache.invalidate();
+    _recomputeSegments();
+
+    // Drop references to slices that are now hidden or grouped away
+    _selectedIndices.removeWhere((i) => _segmentFor(i) == null);
+    if (_segmentFor(_hoveredIndex) == null) _hoveredIndex = null;
+
+    final tooltipSegment = _segmentFor(_tooltipSegmentIndex);
+    if (tooltipSegment == null) {
+      _tooltipData = null;
+      _tooltipOpacity = 0.0;
+    } else if (_tooltipData != null) {
+      _setTooltip(tooltipSegment, _tooltipData!.screenPosition);
+    }
+  }
+
+  // ===========================================================================
   // LAYOUT UPDATE
   // ===========================================================================
 
@@ -187,7 +257,7 @@ class FusionPieInteractiveState extends ChangeNotifier
       availableRadius: availableRadius,
       palette: palette,
       labelConnectorLength: config.labelConnectorLength,
-      explodedIndices: _explodedIndices,
+      explodedIndices: explodedIndices,
       selectedIndices: _selectedIndices,
       hoveredIndex: _hoveredIndex,
     );
@@ -197,13 +267,21 @@ class FusionPieInteractiveState extends ChangeNotifier
   // HIT TESTING
   // ===========================================================================
 
+  /// Returns the original data point index of the slice at [position].
+  ///
+  /// Disabled slices do not respond to interactions.
   int? hitTest(Offset position) {
-    if (_segments.isEmpty) return null;
-
-    for (int i = _segments.length - 1; i >= 0; i--) {
-      if (_segments[i].containsPoint(position)) {
-        return i;
+    for (final segment in _segments.reversed) {
+      if (segment.dataPoint.enabled && segment.containsPoint(position)) {
+        return segment.originalIndex;
       }
+    }
+    return null;
+  }
+
+  ComputedPieSegment? _segmentFor(int? originalIndex) {
+    for (final segment in _segments) {
+      if (segment.originalIndex == originalIndex) return segment;
     }
     return null;
   }
@@ -230,10 +308,14 @@ class FusionPieInteractiveState extends ChangeNotifier
         TargetPlatform.android, // Will be overridden by platform detection
       );
 
-      if (effectiveMode == FusionTooltipActivationMode.singleTap ||
-          effectiveMode == FusionTooltipActivationMode.auto) {
-        _handleTap(hitIndex, event.localPosition);
-      }
+      _handleTap(
+        hitIndex,
+        event.localPosition,
+        showTooltip:
+            config.enableTooltip &&
+            (effectiveMode == FusionTooltipActivationMode.singleTap ||
+                effectiveMode == FusionTooltipActivationMode.auto),
+      );
     }
 
     notifyListeners();
@@ -246,34 +328,11 @@ class FusionPieInteractiveState extends ChangeNotifier
     final hitIndex = hitTest(event.localPosition);
 
     if (hitIndex != null) {
-      final currentIndex = _tooltipData?.index;
-
-      // Segment changed - update selection highlight
-      if (hitIndex != currentIndex) {
-        // Update selection to current segment (scrubbing behavior)
-        if (config.enableSelection &&
-            config.selectionMode == PieSelectionMode.single) {
-          _selectedIndices.clear();
-          _selectedIndices.add(hitIndex);
-
-          // Handle explode on selection during drag
-          if (config.explodeOnSelection) {
-            // Collapse previous
-            if (currentIndex != null) {
-              final prevDataPoint = currentIndex < series.dataPoints.length
-                  ? series.dataPoints[currentIndex]
-                  : null;
-              if (!series.explodeAll &&
-                  (prevDataPoint == null || !prevDataPoint.explode)) {
-                _explodedIndices.remove(currentIndex);
-              }
-            }
-            // Explode current
-            _explodedIndices.add(hitIndex);
-          }
-
-          _recomputeSegments();
-        }
+      // Segment changed - selection follows the finger (scrubbing behavior)
+      if (config.enableSelection &&
+          config.selectionMode == PieSelectionMode.single &&
+          !_selectedIndices.contains(hitIndex)) {
+        _handleSelection(hitIndex);
       }
 
       // Always update tooltip position to follow finger
@@ -333,20 +392,7 @@ class FusionPieInteractiveState extends ChangeNotifier
   @override
   void handlePointerExit(PointerExitEvent event) {
     // Clear hover state when mouse leaves chart area
-    if (_hoveredIndex != null) {
-      final previousIndex = _hoveredIndex;
-      _hoveredIndex = null;
-
-      // Collapse exploded segment if it was hover-exploded
-      if (config.explodeOnHover && previousIndex != null) {
-        if (!series.explodeAll &&
-            (previousIndex >= series.dataPoints.length ||
-                !series.dataPoints[previousIndex].explode) &&
-            !_selectedIndices.contains(previousIndex)) {
-          _explodedIndices.remove(previousIndex);
-        }
-      }
-    }
+    _hoveredIndex = null;
 
     // Hide tooltip
     _hideTooltipAnimated();
@@ -374,21 +420,6 @@ class FusionPieInteractiveState extends ChangeNotifier
         // Segment changed
         _hoveredIndex = hitIndex;
 
-        // Handle explode transitions
-        if (config.explodeOnHover) {
-          // Collapse previous
-          if (previousIndex != null) {
-            if (!series.explodeAll &&
-                (previousIndex >= series.dataPoints.length ||
-                    !series.dataPoints[previousIndex].explode) &&
-                !_selectedIndices.contains(previousIndex)) {
-              _explodedIndices.remove(previousIndex);
-            }
-          }
-          // Explode current
-          _explodedIndices.add(hitIndex);
-        }
-
         _recomputeSegments();
       }
 
@@ -401,16 +432,6 @@ class FusionPieInteractiveState extends ChangeNotifier
       if (previousIndex != null) {
         _hoveredIndex = null;
         _hideTooltipAnimated();
-
-        if (config.explodeOnHover) {
-          _explodedIndices.removeWhere(
-            (i) =>
-                !series.explodeAll &&
-                (i >= series.dataPoints.length ||
-                    !series.dataPoints[i].explode) &&
-                !_selectedIndices.contains(i),
-          );
-        }
 
         _recomputeSegments();
       }
@@ -444,9 +465,8 @@ class FusionPieInteractiveState extends ChangeNotifier
   // TAP / LONG PRESS HANDLERS
   // ===========================================================================
 
-  void _handleTap(int index, Offset position) {
-    final segment = _segments[index];
-    final dataPoint = segment.dataPoint;
+  void _handleTap(int index, Offset position, {required bool showTooltip}) {
+    final dataPoint = _segmentFor(index)!.dataPoint;
 
     // 1. Fire external widget callback
     onSegmentTap?.call(index, series);
@@ -455,16 +475,16 @@ class FusionPieInteractiveState extends ChangeNotifier
     dataPoint.onTap?.call(dataPoint, index);
 
     // 3. Show tooltip with delay
-    if (config.enableTooltip) {
+    if (showTooltip) {
       _showTooltipWithDelay(index, position, false);
     }
 
     // 4. Handle selection if enabled
     if (config.enableSelection) {
-      _handleSelection(index, dataPoint);
+      _handleSelection(index);
 
-      // If tooltip is disabled, start auto-clear timer for selection
-      if (!config.enableTooltip) {
+      // Without a tooltip to dismiss, start auto-clear timer for selection
+      if (!showTooltip) {
         _startSelectionClearTimer();
       }
     }
@@ -474,8 +494,7 @@ class FusionPieInteractiveState extends ChangeNotifier
     final hitIndex = hitTest(position);
     if (hitIndex == null) return;
 
-    final segment = _segments[hitIndex];
-    final dataPoint = segment.dataPoint;
+    final dataPoint = _segmentFor(hitIndex)!.dataPoint;
 
     // 1. Fire external widget callback
     onSegmentLongPress?.call(hitIndex, series);
@@ -496,7 +515,7 @@ class FusionPieInteractiveState extends ChangeNotifier
     notifyListeners();
   }
 
-  void _handleSelection(int index, FusionPieDataPoint dataPoint) {
+  void _handleSelection(int index) {
     switch (config.selectionMode) {
       case PieSelectionMode.none:
         break;
@@ -511,17 +530,6 @@ class FusionPieInteractiveState extends ChangeNotifier
         } else {
           _selectedIndices.add(index);
         }
-    }
-
-    // Handle explode on selection
-    if (config.explodeOnSelection) {
-      if (_selectedIndices.contains(index)) {
-        _explodedIndices.add(index);
-      } else {
-        if (!series.explodeAll && !dataPoint.explode) {
-          _explodedIndices.remove(index);
-        }
-      }
     }
 
     _notifySelectionChanged();
@@ -550,7 +558,8 @@ class FusionPieInteractiveState extends ChangeNotifier
   }
 
   void _showTooltipEnhanced(int index, Offset position, bool wasLongPress) {
-    if (index < 0 || index >= _segments.length) return;
+    final segment = _segmentFor(index);
+    if (segment == null) return;
 
     _tooltipHideTimer?.cancel();
 
@@ -559,22 +568,7 @@ class FusionPieInteractiveState extends ChangeNotifier
       HapticFeedback.selectionClick();
     }
 
-    final segment = _segments[index];
-
-    _tooltipData = PieTooltipData(
-      index: index,
-      value: segment.value,
-      percentage: segment.percentage,
-      label: segment.label,
-      color: segment.color,
-      screenPosition: position,
-      segmentCenter: segment.centroid,
-      dataPoint: segment.dataPoint,
-      isExploded: segment.isExploded,
-      isSelected: _selectedIndices.contains(index),
-    );
-
-    _tooltipOpacity = 1.0;
+    _setTooltip(segment, position);
     _wasLongPress = wasLongPress;
 
     notifyListeners();
@@ -586,12 +580,18 @@ class FusionPieInteractiveState extends ChangeNotifier
   }
 
   void _updateTooltipForSegment(int index, Offset position) {
-    if (index < 0 || index >= _segments.length) return;
+    final segment = _segmentFor(index);
+    if (segment == null) return;
 
-    final segment = _segments[index];
+    _setTooltip(segment, position);
 
+    notifyListeners();
+  }
+
+  void _setTooltip(ComputedPieSegment segment, Offset position) {
+    _tooltipSegmentIndex = segment.originalIndex;
     _tooltipData = PieTooltipData(
-      index: index,
+      index: segment.index,
       value: segment.value,
       percentage: segment.percentage,
       label: segment.label,
@@ -600,13 +600,11 @@ class FusionPieInteractiveState extends ChangeNotifier
       segmentCenter: segment.centroid,
       dataPoint: segment.dataPoint,
       isExploded: segment.isExploded,
-      isSelected: _selectedIndices.contains(index),
+      isSelected: _selectedIndices.contains(segment.originalIndex),
     );
 
     // Ensure tooltip is visible (handles drag-into-segment case)
     _tooltipOpacity = 1.0;
-
-    notifyListeners();
   }
 
   void _hideTooltipAnimated() {
@@ -629,17 +627,6 @@ class FusionPieInteractiveState extends ChangeNotifier
   /// Clears selection without notifying listeners (internal use).
   void _clearSelectionInternal() {
     if (_selectedIndices.isEmpty) return;
-
-    // Remove exploded state for selected segments (unless permanently exploded)
-    if (config.explodeOnSelection) {
-      for (final index in _selectedIndices) {
-        if (!series.explodeAll &&
-            (index >= series.dataPoints.length ||
-                !series.dataPoints[index].explode)) {
-          _explodedIndices.remove(index);
-        }
-      }
-    }
 
     _selectedIndices.clear();
     _notifySelectionChanged();
@@ -676,8 +663,9 @@ class FusionPieInteractiveState extends ChangeNotifier
   // ===========================================================================
 
   void _notifySelectionChanged() {
-    series.onSelectionChanged?.call(_selectedIndices);
-    onSelectionChanged?.call(_selectedIndices);
+    // Hand out copies: the internal set keeps changing
+    series.onSelectionChanged?.call(Set.of(_selectedIndices));
+    onSelectionChanged?.call(Set.of(_selectedIndices));
   }
 
   // ===========================================================================
@@ -695,7 +683,7 @@ class FusionPieInteractiveState extends ChangeNotifier
       availableRadius: _availableRadius,
       palette: palette,
       labelConnectorLength: config.labelConnectorLength,
-      explodedIndices: _explodedIndices,
+      explodedIndices: explodedIndices,
       selectedIndices: _selectedIndices,
       hoveredIndex: _hoveredIndex,
     );
@@ -706,7 +694,7 @@ class FusionPieInteractiveState extends ChangeNotifier
   // ===========================================================================
 
   void selectSegment(int index) {
-    if (index < 0 || index >= _segments.length) return;
+    if (_segmentFor(index) == null) return;
 
     switch (config.selectionMode) {
       case PieSelectionMode.none:
@@ -738,7 +726,7 @@ class FusionPieInteractiveState extends ChangeNotifier
   }
 
   void explodeSegment(int index) {
-    if (index < 0 || index >= _segments.length) return;
+    if (_segmentFor(index) == null) return;
     _explodedIndices.add(index);
     _recomputeSegments();
     notifyListeners();
@@ -746,7 +734,7 @@ class FusionPieInteractiveState extends ChangeNotifier
 
   void collapseSegment(int index) {
     if (series.explodeAll) return;
-    if (index < series.dataPoints.length && series.dataPoints[index].explode) {
+    if (_segmentFor(index)?.dataPoint.explode ?? false) {
       return;
     }
 

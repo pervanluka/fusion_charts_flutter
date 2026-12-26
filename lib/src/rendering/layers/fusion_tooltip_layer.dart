@@ -17,11 +17,15 @@ class FusionTooltipLayer extends FusionRenderLayer {
     required this.tooltipData,
     required this.tooltipBehavior,
     this.allSeries = const [],
+    this.dataLabelsEnabled = true,
   }) : super(name: 'tooltip', zIndex: 1000);
 
   final TooltipRenderData? tooltipData;
   final FusionTooltipBehavior tooltipBehavior;
   final List<SeriesWithDataPoints> allSeries;
+
+  /// Whether the chart paints its data label layer at all.
+  final bool dataLabelsEnabled;
 
   @override
   void paint(Canvas canvas, Size size, FusionRenderContext context) {
@@ -192,6 +196,7 @@ class FusionTooltipLayer extends FusionRenderLayer {
         tooltipPosition.dy + padding.top,
       ),
     );
+    textPainter.dispose();
 
     if (tooltipBehavior.canShowMarker &&
         !_hasDataLabelAtPoint(seriesName, point)) {
@@ -276,6 +281,7 @@ class FusionTooltipLayer extends FusionRenderLayer {
       maxTextWidth = maxTextWidth > painter.width
           ? maxTextWidth
           : painter.width;
+      painter.dispose();
     }
 
     // Add space for color indicator
@@ -390,6 +396,7 @@ class FusionTooltipLayer extends FusionRenderLayer {
           currentY + (lineHeight - textPainter.height) / 2,
         ),
       );
+      textPainter.dispose();
 
       currentY += lineHeight + rowSpacing;
     }
@@ -515,6 +522,7 @@ class FusionTooltipLayer extends FusionRenderLayer {
         tooltipPosition.dy + padding.top,
       ),
     );
+    textPainter.dispose();
   }
 
   /// Paints a shared tooltip anchored at top or bottom with trackball lines to all points.
@@ -589,6 +597,7 @@ class FusionTooltipLayer extends FusionRenderLayer {
       maxTextWidth = maxTextWidth > painter.width
           ? maxTextWidth
           : painter.width;
+      painter.dispose();
     }
 
     const colorIndicatorSize = 8.0;
@@ -698,6 +707,7 @@ class FusionTooltipLayer extends FusionRenderLayer {
           currentY + (lineHeight - textPainter.height) / 2,
         ),
       );
+      textPainter.dispose();
 
       currentY += lineHeight + rowSpacing;
     }
@@ -787,6 +797,12 @@ class FusionTooltipLayer extends FusionRenderLayer {
     Paint paint,
     List<double> dashPattern,
   ) {
+    // A pattern without length never advances: draw it solid.
+    if (!(dashPattern.reduce((a, b) => a + b) > 0)) {
+      canvas.drawLine(start, end, paint);
+      return;
+    }
+
     final path = Path();
     path.moveTo(start.dx, start.dy);
     path.lineTo(end.dx, end.dy);
@@ -896,6 +912,8 @@ class FusionTooltipLayer extends FusionRenderLayer {
 
   /// Whether the tooltip point has a data label that would overlap the marker.
   bool _hasDataLabelAtPoint(String seriesName, FusionDataPoint point) {
+    if (!dataLabelsEnabled) return false;
+
     for (final series in allSeries) {
       if (series.name != seriesName) continue;
       if (series is! FusionDataLabelSupport) return false;

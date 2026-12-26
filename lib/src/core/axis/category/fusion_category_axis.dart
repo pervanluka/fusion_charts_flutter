@@ -80,6 +80,7 @@ class FusionCategoryAxis extends FusionAxisBase {
     return other is FusionCategoryAxis &&
         other.name == name &&
         other.title == title &&
+        other.titleStyle == titleStyle &&
         other.opposedPosition == opposedPosition &&
         other.isInversed == isInversed &&
         _listEquals(other.categories, categories) &&
@@ -98,6 +99,7 @@ class FusionCategoryAxis extends FusionAxisBase {
   int get hashCode => Object.hash(
     name,
     title,
+    titleStyle,
     opposedPosition,
     isInversed,
     Object.hashAll(categories),

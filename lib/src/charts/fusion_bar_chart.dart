@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/src/rendering/painters/fusion_bar_chart_painter.dart';
 
@@ -9,6 +11,7 @@ import '../configuration/fusion_pan_configuration.dart';
 import '../configuration/fusion_tooltip_configuration.dart';
 import '../configuration/fusion_zoom_configuration.dart';
 import '../controllers/fusion_chart_controller.dart';
+import '../core/enums/interaction_anchor_mode.dart';
 import '../data/fusion_data_point.dart';
 import '../live/fusion_live_chart_controller.dart';
 import '../live/live_viewport_mode.dart';
@@ -20,6 +23,7 @@ import '../series/fusion_bar_series.dart';
 import '../utils/chart_bounds_calculator.dart';
 import '../utils/fusion_margin_calculator.dart';
 import 'base/fusion_chart_header.dart';
+import 'base/fusion_series_data.dart';
 import 'fusion_bar_interactive_state.dart';
 
 /// A professional bar chart widget with Syncfusion-style features.
@@ -154,22 +158,21 @@ class FusionBarChart extends StatefulWidget {
 class _FusionBarChartState extends State<FusionBarChart>
     with TickerProviderStateMixin {
   late AnimationController _animationController;
-  late Animation<double> _animation;
+  late CurvedAnimation _animation;
   late FusionBarInteractiveState _interactiveState;
   final FusionPaintPool _paintPool = FusionPaintPool();
   final FusionShaderCache _shaderCache = FusionShaderCache();
 
   FusionCoordinateSystem? _coordSystem;
 
-  Size? _cachedSize;
-  int? _cachedSeriesHash;
-  FusionCoordinateSystem? _cachedCoordSystem;
-
   /// Cached series with live data merged in.
   List<FusionBarSeries>? _liveSeries;
 
   /// Whether user has interacted (pausing auto-scroll).
   bool _userInteracted = false;
+
+  /// Last seen paused state of the live controller, to detect a resume.
+  bool _wasPaused = false;
 
   /// Gets the bar-specific configuration or defaults.
   FusionBarChartConfiguration get _barConfig {
@@ -198,6 +201,10 @@ class _FusionBarChartState extends State<FusionBarChart>
       padding: config?.padding ?? const EdgeInsets.all(4),
       animationDuration: config?.animationDuration,
       animationCurve: config?.animationCurve,
+      annotations: config?.annotations ?? const [],
+      interactionAnchorMode:
+          config?.interactionAnchorMode ?? InteractionAnchorMode.screenPosition,
+      enableBorder: config?.enableBorder ?? false,
     );
   }
 
@@ -234,14 +241,15 @@ class _FusionBarChartState extends State<FusionBarChart>
   }
 
   void _attachController() {
-    widget.controller?.attach(_interactiveState);
+    widget.controller?.attach(_interactiveState, deferNotification: true);
   }
 
-  void _detachController() {
-    widget.controller?.detach();
+  void _detachController(FusionChartController? controller) {
+    controller?.detach(state: _interactiveState, deferNotification: true);
   }
 
   void _attachLiveController() {
+    _wasPaused = widget.liveController?.isPaused ?? false;
     widget.liveController?.addListener(_onLiveDataChanged);
   }
 
@@ -250,17 +258,19 @@ class _FusionBarChartState extends State<FusionBarChart>
   }
 
   void _onLiveDataChanged() {
+    // Resuming hands control back from the user to auto-scroll
+    final isPaused = widget.liveController!.isPaused;
+    if (_wasPaused && !isPaused) _userInteracted = false;
+    _wasPaused = isPaused;
+
     // Invalidate cached series
     _liveSeries = null;
 
-    // Invalidate coordinate system cache
-    _cachedCoordSystem = null;
-    _cachedSeriesHash = null;
+    // Update interactive state with new series data (critical for hit testing)
+    _interactiveState.series = _effectiveSeries;
 
     // Update coordinate system for auto-scroll
-    if (widget.isLiveMode && !_userInteracted) {
-      _updateLiveViewport();
-    }
+    _updateLiveViewport();
 
     if (mounted) {
       setState(() {});
@@ -269,54 +279,50 @@ class _FusionBarChartState extends State<FusionBarChart>
 
   /// Update viewport for live data auto-scroll.
   void _updateLiveViewport() {
-    if (!widget.isLiveMode || _coordSystem == null) return;
+    if (!widget.isLiveMode || _coordSystem == null || _userInteracted) return;
 
+    // While paused the view stays where it is
     final controller = widget.liveController!;
+    if (controller.isPaused && _interactiveState.hasLiveViewport) return;
+
     // Bar charts default to point-based scrolling since they're typically category-based
     final viewportMode =
         widget.liveViewportMode ??
         const LiveViewportMode.autoScrollPoints(visiblePoints: 10);
 
     // For bar charts, we use index-based positioning
-    final effectiveSeries = _effectiveSeries;
-    if (effectiveSeries.isEmpty) return;
-
-    // Get the number of points in the first series (all series should have same length)
-    final pointCount = effectiveSeries.first.dataPoints.length;
-    if (pointCount == 0) return;
+    final points = categoryPoints(_effectiveSeries);
+    if (points.isEmpty) return;
 
     switch (viewportMode) {
+      // Bars are positioned by index, so find the first bar in the time window
       case AutoScrollViewport(
-        visibleDuration: final duration,
-        leadingPadding: final leading,
-      ):
-        // Get the latest data point across all series
-        double? latestX;
-        for (final series in widget.series) {
-          final latest = controller.getLatestPoint(series.name);
-          if (latest != null) {
-            if (latestX == null || latest.x > latestX) {
-              latestX = latest.x;
-            }
-          }
-        }
-        if (latestX == null) return;
+            visibleDuration: final duration,
+            leadingPadding: final leading,
+          ) ||
+          AutoScrollUntilInteractionViewport(
+            visibleDuration: final duration,
+            leadingPadding: final leading,
+          ) ||
+          FillThenScrollViewport(
+            maxDuration: final duration,
+            leadingPadding: final leading,
+          ):
+        final startX =
+            points.last.x + leading.inMilliseconds - duration.inMilliseconds;
+        final firstVisible = points.indexWhere((p) => p.x >= startX);
 
-        // Calculate viewport range based on duration
-        final visibleMs = duration.inMilliseconds.toDouble();
-        final leadingMs = leading.inMilliseconds.toDouble();
-
-        final maxX = latestX + leadingMs;
-        final minX = maxX - visibleMs;
-
-        _interactiveState.setViewportRange(minX: minX, maxX: maxX);
+        _interactiveState.setViewportRange(
+          minX: (firstVisible < 0 ? points.length - 1 : firstVisible) - 0.5,
+          maxX: points.length - 0.5,
+        );
 
       case AutoScrollPointsViewport(
         visiblePoints: final count,
         leadingPoints: final leading,
       ):
         // For bar charts, use index-based positioning
-        final endIndex = pointCount - 1 + leading;
+        final endIndex = points.length - 1 + leading;
         final startIndex = (endIndex - count + 1).clamp(0, endIndex);
 
         final minX = startIndex - 0.5;
@@ -325,77 +331,11 @@ class _FusionBarChartState extends State<FusionBarChart>
         _interactiveState.setViewportRange(minX: minX, maxX: maxX);
 
       case FixedViewport(initialRange: final range):
-        if (range != null) {
+        // Only the initial range: afterwards the user is in control
+        if (range != null && !_interactiveState.hasLiveViewport) {
           _interactiveState.setViewportRange(minX: range.$1, maxX: range.$2);
         }
       // Fixed viewport doesn't auto-scroll
-
-      case AutoScrollUntilInteractionViewport(
-        visibleDuration: final duration,
-        leadingPadding: final leading,
-      ):
-        if (_userInteracted) return; // User has taken control
-
-        // Get the latest data point
-        double? latestX;
-        for (final series in widget.series) {
-          final latest = controller.getLatestPoint(series.name);
-          if (latest != null) {
-            if (latestX == null || latest.x > latestX) {
-              latestX = latest.x;
-            }
-          }
-        }
-        if (latestX == null) return;
-
-        final visibleMs = duration.inMilliseconds.toDouble();
-        final leadingMs = leading.inMilliseconds.toDouble();
-
-        final maxX = latestX + leadingMs;
-        final minX = maxX - visibleMs;
-
-        _interactiveState.setViewportRange(minX: minX, maxX: maxX);
-
-      case FillThenScrollViewport(
-        maxDuration: final maxDuration,
-        leadingPadding: final leading,
-      ):
-        // Get oldest and latest points
-        double? oldestX;
-        double? latestX;
-        for (final series in widget.series) {
-          final oldest = controller.getOldestPoint(series.name);
-          final latest = controller.getLatestPoint(series.name);
-          if (oldest != null) {
-            if (oldestX == null || oldest.x < oldestX) {
-              oldestX = oldest.x;
-            }
-          }
-          if (latest != null) {
-            if (latestX == null || latest.x > latestX) {
-              latestX = latest.x;
-            }
-          }
-        }
-
-        if (oldestX == null || latestX == null) return;
-
-        final dataSpan = latestX - oldestX;
-        final maxMs = maxDuration.inMilliseconds.toDouble();
-        final leadingMs = leading.inMilliseconds.toDouble();
-
-        if (dataSpan < maxMs) {
-          // Still filling - show all data with some padding
-          _interactiveState.setViewportRange(
-            minX: oldestX,
-            maxX: latestX + leadingMs,
-          );
-        } else {
-          // Filled - now scroll
-          final maxX = latestX + leadingMs;
-          final minX = maxX - maxMs;
-          _interactiveState.setViewportRange(minX: minX, maxX: maxX);
-        }
     }
   }
 
@@ -431,15 +371,22 @@ class _FusionBarChartState extends State<FusionBarChart>
       series: _effectiveSeries,
       enableSideBySideSeriesPlacement: config.enableSideBySideSeriesPlacement,
     );
-    _interactiveState.initialize();
-    _interactiveState.addListener(_onInteractionChanged);
+    _interactiveState
+      ..onPointTap = widget.onBarTap
+      ..onPointLongPress = widget.onBarLongPress
+      ..isLiveMode = widget.isLiveMode
+      ..initialize()
+      ..addListener(_onInteractionChanged);
+
+    // Data may have been streamed before the chart was mounted
+    _updateLiveViewport();
   }
 
   FusionCoordinateSystem _createPlaceholderCoordSystem() {
-    final maxY = _getMaxYValue();
+    final yRange = barValueRange(_effectiveSeries);
     final yBounds = ChartBoundsCalculator.calculateNiceYBounds(
-      dataMinY: 0,
-      dataMaxY: maxY,
+      dataMinY: yRange.min,
+      dataMaxY: yRange.max,
       yAxisConfig: widget.yAxis,
       startFromZero: true,
     );
@@ -447,32 +394,10 @@ class _FusionBarChartState extends State<FusionBarChart>
     return FusionCoordinateSystem(
       chartArea: const Rect.fromLTWH(60, 10, 300, 200),
       dataXMin: -0.5,
-      dataXMax: _getMaxPointCount() - 0.5,
+      dataXMax: math.max(categoryPoints(_effectiveSeries).length, 1) - 0.5,
       dataYMin: yBounds.minY,
       dataYMax: yBounds.maxY,
     );
-  }
-
-  int _getMaxPointCount() {
-    int max = 0;
-    final effectiveSeries = _effectiveSeries;
-    for (final series in effectiveSeries) {
-      if (series.dataPoints.length > max) {
-        max = series.dataPoints.length;
-      }
-    }
-    return max > 0 ? max : 1;
-  }
-
-  double _getMaxYValue() {
-    double max = 0;
-    final effectiveSeries = _effectiveSeries;
-    for (final series in effectiveSeries) {
-      for (final point in series.dataPoints) {
-        if (point.y > max) max = point.y;
-      }
-    }
-    return max > 0 ? max : 100;
   }
 
   void _onInteractionChanged() {
@@ -481,7 +406,8 @@ class _FusionBarChartState extends State<FusionBarChart>
       final viewportMode = widget.liveViewportMode;
       if (viewportMode is AutoScrollUntilInteractionViewport) {
         // Check if this is a zoom/pan interaction (not just tooltip/crosshair)
-        if (_interactiveState.isInteracting) {
+        if (_interactiveState.isInteracting ||
+            _interactiveState.hasActiveZoom) {
           _userInteracted = true;
         }
       }
@@ -499,39 +425,59 @@ class _FusionBarChartState extends State<FusionBarChart>
     // Handle live controller changes
     if (widget.liveController != oldWidget.liveController) {
       oldWidget.liveController?.removeListener(_onLiveDataChanged);
-      widget.liveController?.addListener(_onLiveDataChanged);
-      _liveSeries = null; // Invalidate cache
+      _attachLiveController();
+    }
+    if (widget.liveController != oldWidget.liveController ||
+        widget.liveViewportMode != oldWidget.liveViewportMode) {
+      _userInteracted = false;
+      // Let the new data source set its own viewport
+      _interactiveState.resetLiveViewport();
     }
 
     if (widget.series != oldWidget.series ||
-        widget.config != oldWidget.config) {
-      _cachedCoordSystem = null;
-      _cachedSeriesHash = null;
+        widget.liveController != oldWidget.liveController) {
       _liveSeries = null; // Invalidate cache
+    }
 
-      // Only animate for non-live mode or significant series changes
-      if (!widget.isLiveMode) {
-        _animationController.reset();
-        _animationController.forward();
-      }
+    final config = _barConfig;
+    _interactiveState
+      ..config = config
+      ..isLiveMode = widget.isLiveMode
+      ..series = _effectiveSeries
+      ..enableSideBySideSeriesPlacement = config.enableSideBySideSeriesPlacement
+      ..onPointTap = widget.onBarTap
+      ..onPointLongPress = widget.onBarLongPress;
+    _updateLiveViewport();
 
-      _detachController();
-      _interactiveState.dispose();
-      _initInteractiveState();
-      _attachController();
+    if (isAnimationConfigChange(widget.config, oldWidget.config)) {
+      _animation.dispose();
+      _animationController.dispose();
+      _initAnimation();
+    }
+
+    if (!widget.isLiveMode &&
+        widget.series != oldWidget.series &&
+        !hasSameSeriesData(widget.series, oldWidget.series)) {
+      // The shown values are outdated
+      _interactiveState
+        ..hideTooltip()
+        ..hideCrosshair();
+
+      if (config.enableAnimation) _animationController.forward(from: 0);
     }
 
     // Handle controller changes
     if (widget.controller != oldWidget.controller) {
-      oldWidget.controller?.detach();
-      widget.controller?.attach(_interactiveState);
+      _detachController(oldWidget.controller);
+      _attachController();
     }
   }
 
   @override
   void dispose() {
-    _detachController();
+    _detachController(widget.controller);
     _detachLiveController();
+    _animation.dispose();
     _animationController.dispose();
     _interactiveState.dispose();
     super.dispose();
@@ -634,15 +580,6 @@ class _FusionBarChartState extends State<FusionBarChart>
   void _updateCoordinateSystem(Size size) {
     // Use effective series for live mode
     final effectiveSeries = _effectiveSeries;
-    final seriesHash = _calculateSeriesHash(effectiveSeries);
-
-    if (_cachedSize == size &&
-        _cachedSeriesHash == seriesHash &&
-        _cachedCoordSystem != null) {
-      _coordSystem = _cachedCoordSystem;
-      return;
-    }
-
     final config = _barConfig;
 
     final allPoints = effectiveSeries
@@ -663,7 +600,8 @@ class _FusionBarChartState extends State<FusionBarChart>
 
     // For bar charts, ALWAYS use index-based positioning (category axis)
     // X values are used for labels, not for positioning
-    final pointCount = effectiveSeries.first.dataPoints.length;
+    final categories = categoryPoints(effectiveSeries);
+    final pointCount = categories.length;
 
     // Coordinate system: bars centered at 0, 1, 2, 3...
     const minX = -0.5;
@@ -671,17 +609,18 @@ class _FusionBarChartState extends State<FusionBarChart>
 
     // For margin calculation, use the actual label values (first and last x values)
     // This ensures proper overflow calculation for first/last labels
-    final firstPoint = effectiveSeries.first.dataPoints.first;
-    final lastPoint = effectiveSeries.first.dataPoints.last;
+    final firstPoint = categories.first;
+    final lastPoint = categories.last;
     final marginMinX = firstPoint.label != null ? 0.0 : firstPoint.x;
     final marginMaxX = lastPoint.label != null
         ? (pointCount - 1).toDouble()
         : lastPoint.x;
 
     // Calculate nice Y-axis bounds using shared utility
+    final yRange = barValueRange(effectiveSeries);
     final yBounds = ChartBoundsCalculator.calculateNiceYBounds(
-      dataMinY: 0,
-      dataMaxY: allPoints.map((p) => p.y).reduce((a, b) => a > b ? a : b),
+      dataMinY: yRange.min,
+      dataMaxY: yRange.max,
       yAxisConfig: widget.yAxis,
       startFromZero: true,
     );
@@ -712,22 +651,5 @@ class _FusionBarChartState extends State<FusionBarChart>
       dataYMin: yBounds.minY,
       dataYMax: yBounds.maxY,
     );
-
-    _cachedSize = size;
-    _cachedSeriesHash = seriesHash;
-    _cachedCoordSystem = _coordSystem;
-  }
-
-  int _calculateSeriesHash(List<FusionBarSeries> series) {
-    int hash = 0;
-    for (final s in series) {
-      hash ^= s.visible.hashCode;
-      hash ^= s.dataPoints.length.hashCode;
-      if (s.dataPoints.isNotEmpty) {
-        hash ^= s.dataPoints.first.hashCode;
-        hash ^= s.dataPoints.last.hashCode;
-      }
-    }
-    return hash;
   }
 }

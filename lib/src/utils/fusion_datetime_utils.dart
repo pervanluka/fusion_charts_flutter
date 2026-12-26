@@ -73,6 +73,9 @@ class FusionDateTimeUtils {
 
   /// Generates a list of DateTime values at regular intervals.
   ///
+  /// Whole-day intervals keep the local time of day across DST changes. An
+  /// interval of zero or less returns only [start].
+  ///
   /// Example:
   /// ```dart
   /// final start = DateTime(2024, 1, 1);
@@ -80,7 +83,7 @@ class FusionDateTimeUtils {
   /// final dates = generateDateRange(
   ///   start,
   ///   end,
-  ///   interval: Duration(days: 7),
+  ///   Duration(days: 7),
   /// );
   /// // Returns dates every 7 days
   /// ```
@@ -90,11 +93,16 @@ class FusionDateTimeUtils {
     Duration interval,
   ) {
     final dates = <DateTime>[];
+    final wholeDays =
+        !start.isUtc && interval == Duration(days: interval.inDays);
     var current = start;
 
-    while (current.isBefore(end) || current.isAtSameMomentAs(end)) {
+    while (!current.isAfter(end)) {
       dates.add(current);
-      current = current.add(interval);
+      if (interval <= Duration.zero) break;
+      current = wholeDays
+          ? start.copyWith(day: start.day + interval.inDays * dates.length)
+          : current.add(interval);
     }
 
     return dates;

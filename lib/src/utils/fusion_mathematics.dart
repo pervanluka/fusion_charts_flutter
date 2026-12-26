@@ -528,7 +528,7 @@ class FusionTrendLine {
   /// Generates data points along the trend line.
   List<FusionDataPoint> generatePoints(double startX, double endX, int count) {
     final points = <FusionDataPoint>[];
-    final step = (endX - startX) / (count - 1);
+    final step = count > 1 ? (endX - startX) / (count - 1) : 0.0;
 
     for (int i = 0; i < count; i++) {
       final x = startX + (i * step);

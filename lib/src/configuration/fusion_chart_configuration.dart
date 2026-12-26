@@ -1,5 +1,6 @@
 // lib/src/configuration/fusion_chart_configuration.dart
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:fusion_charts_flutter/src/configuration/fusion_tooltip_configuration.dart';
 import '../annotations/fusion_reference_line.dart';
@@ -187,6 +188,8 @@ class FusionChartConfiguration {
 
   /// Whether to show the legend.
   ///
+  /// Currently has no effect on line and bar charts, only pie charts draw a legend.
+  ///
   /// Default: `true`
   final bool enableLegend;
 
@@ -323,6 +326,7 @@ class FusionChartConfiguration {
   bool operator ==(Object other) {
     if (identical(this, other)) return true;
     return other is FusionChartConfiguration &&
+        listEquals(other.annotations, annotations) &&
         other.theme == theme &&
         other.tooltipBehavior == tooltipBehavior &&
         other.crosshairBehavior == crosshairBehavior &&
@@ -348,6 +352,7 @@ class FusionChartConfiguration {
   @override
   int get hashCode {
     return Object.hashAll([
+      ...annotations,
       theme,
       tooltipBehavior,
       crosshairBehavior,

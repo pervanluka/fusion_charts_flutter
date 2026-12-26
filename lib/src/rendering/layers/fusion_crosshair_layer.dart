@@ -116,25 +116,21 @@ class FusionCrosshairLayer extends FusionRenderLayer {
     Paint paint,
     List<double> dashArray,
   ) {
-    assert(dashArray.length >= 2);
-
     final dx = end.dx - start.dx;
     final dy = end.dy - start.dy;
     final lineLength = (end - start).distance;
 
-    final dashSum = dashArray[0] + dashArray[1];
-    if (lineLength == 0 || dashSum == 0) {
+    // A pattern without length never advances: draw it solid.
+    if (lineLength == 0 || !(dashArray.reduce((a, b) => a + b) > 0)) {
       canvas.drawLine(start, end, paint);
       return;
     }
 
-    final dashCount = (lineLength / dashSum).ceil();
-
     double currentDistance = 0;
     bool drawDash = true;
 
-    for (int i = 0; i < dashCount * 2; i++) {
-      final dashLength = dashArray[i % 2];
+    for (int i = 0; currentDistance < lineLength; i++) {
+      final dashLength = dashArray[i % dashArray.length];
       final nextDistance = (currentDistance + dashLength).clamp(
         0.0,
         lineLength,
@@ -153,8 +149,6 @@ class FusionCrosshairLayer extends FusionRenderLayer {
 
       currentDistance = nextDistance;
       drawDash = !drawDash;
-
-      if (currentDistance >= lineLength) break;
     }
   }
 
@@ -224,6 +218,7 @@ class FusionCrosshairLayer extends FusionRenderLayer {
 
     // Draw text
     textPainter.paint(canvas, textOffset);
+    textPainter.dispose();
   }
 
   @override

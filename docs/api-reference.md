@@ -124,7 +124,7 @@ const FusionLineSeries({
   bool showDataLabels = false,
   FusionDataLabelDisplay dataLabelDisplay = FusionDataLabelDisplay.all,
   TextStyle? dataLabelStyle,
-  String Function(FusionDataPoint)? dataLabelFormatter,
+  String Function(double value)? dataLabelFormatter,
   Duration? animationDuration,
   Curve? animationCurve,
   FusionSeriesInteraction interaction,
@@ -158,7 +158,7 @@ const FusionBarSeries({
   BoxShadow? shadow,
   bool showDataLabels = false,
   TextStyle? dataLabelStyle,
-  String Function(FusionDataPoint)? dataLabelFormatter,
+  String Function(double value)? dataLabelFormatter,
   Duration? animationDuration,
   Curve? animationCurve,
   bool isVertical = true,           // false = horizontal bars
@@ -190,7 +190,7 @@ const FusionStackedBarSeries({
   BoxShadow? shadow,
   bool showDataLabels = false,
   TextStyle? dataLabelStyle,
-  String Function(FusionDataPoint)? dataLabelFormatter,
+  String Function(double value)? dataLabelFormatter,
   Duration? animationDuration,
   Curve? animationCurve,
   bool isVertical = true,
@@ -378,16 +378,18 @@ const FusionAxisConfiguration({
   double? minorGridWidth,
   Color? axisLineColor,
   double? axisLineWidth,
-  AxisRangePadding? rangePadding,
-  String Function(num value, int index)? labelGenerator,
+  double? rangePadding,
+  List<double> Function(AxisBounds, double availableSize, bool isVertical)? labelGenerator,
 })
 ```
 
-The `labelGenerator` callback gives full control over axis label text:
+The `labelFormatter` callback gives full control over axis label text, and
+`labelGenerator` over which values get a label:
 
 ```dart
 xAxis: FusionAxisConfiguration(
-  labelGenerator: (value, index) => '\$${value.toStringAsFixed(0)}',
+  labelFormatter: (value) => '\$${value.toStringAsFixed(0)}',
+  labelGenerator: (bounds, availableSize, isVertical) => [bounds.min, bounds.max],
 )
 ```
 
@@ -409,8 +411,8 @@ const FusionTooltipBehavior({
   bool shared = false,
   double opacity = 0.9,
   bool hapticFeedback = true,
-  String? format,
-  Widget Function(BuildContext, List<FusionDataPoint>)? builder,
+  String Function(FusionDataPoint point, String seriesName)? format,
+  Widget Function(BuildContext, FusionDataPoint, String seriesName, Color)? builder,
   Color? color,
   TextStyle? textStyle,
   Color? borderColor,
@@ -421,8 +423,8 @@ const FusionTooltipBehavior({
 
 Crosshair lines that follow the pointer or snap to data points.
 
-Key properties: `lineColor`, `lineWidth`, `labelStyle`,
-`xLabelFormatter`, `yLabelFormatter`, `labelBuilder`, `dismissStrategy`.
+Key properties: `lineColor`, `lineWidth`, `labelTextStyle`,
+`xLabelFormatter`, `yLabelFormatter`, `dismissStrategy`.
 
 ### FusionZoomConfiguration
 
@@ -475,7 +477,7 @@ const FusionLegendConfiguration({
   double iconPadding = 8.0,
   TextStyle? textStyle,
   bool toggleSeriesOnTap = true,
-  Widget Function(dynamic series, int index)? itemBuilder,
+  Widget Function(FusionLegendItem item, int index)? itemBuilder,
   double? maxWidth,
   double? maxHeight,
   bool scrollable = false,
@@ -589,7 +591,8 @@ const FusionDateTimeAxis({
 ```
 
 Data points use millisecondsSinceEpoch for the `x` value when paired with this
-axis type.
+axis type. `DateFormat` comes from the `intl` package, so import this library
+with `hide DateFormat` when you set `dateFormat`.
 
 ---
 
@@ -599,24 +602,24 @@ axis type.
 
 | Enum | Values |
 |------|--------|
-| `FusionZoomMode` | `horizontal`, `vertical`, `both` |
-| `FusionPanMode` | `horizontal`, `vertical`, `both` |
-| `FusionPanEdgeBehavior` | `stop`, `bounce`, `continuous` |
+| `FusionZoomMode` | `x`, `y`, `both`, `none` |
+| `FusionPanMode` | `x`, `y`, `both`, `none` |
+| `FusionPanEdgeBehavior` | `clamp`, `bounce`, `free` |
 
 ### Tooltips
 
 | Enum | Values |
 |------|--------|
-| `FusionTooltipActivationMode` | `auto`, `tap`, `doubleTap`, `longPress`, `hover` |
+| `FusionTooltipActivationMode` | `auto`, `singleTap`, `doubleTap`, `longPress`, `hover`, `none` |
 | `FusionTooltipPosition` | `floating`, `top`, `bottom` |
-| `FusionDismissStrategy` | `onRelease`, `onReleaseDelayed`, `onTimer`, `manual` |
-| `FusionTooltipTrackballMode` | `none`, `follow`, `snap`, `magnetic` |
+| `FusionDismissStrategy` | `onRelease`, `onReleaseDelayed`, `onTimer`, `never`, `smart` |
+| `FusionTooltipTrackballMode` | `none`, `follow`, `snap`, `snapToX`, `snapToY`, `magnetic` |
 
 ### Data Labels
 
 | Enum | Values |
 |------|--------|
-| `FusionDataLabelDisplay` | `all`, `max`, `min`, `maxAndMin`, `none` |
+| `FusionDataLabelDisplay` | `all`, `maxOnly`, `minOnly`, `maxAndMin`, `firstAndLast`, `none` |
 
 ### Markers
 
@@ -629,16 +632,16 @@ axis type.
 | Enum | Values |
 |------|--------|
 | `AxisPosition` | `left`, `right`, `top`, `bottom` |
-| `AxisType` | `numeric`, `category`, `dateTime` |
-| `AxisLabelIntersectAction` | `hide`, `wrap`, `rotate`, `none` |
-| `AxisRangePadding` | `none`, `normal`, `additional`, `round` |
+| `FusionAxisType` | `numeric`, `category`, `datetime` |
+| `AxisLabelIntersectAction` | `hide`, `none`, `rotate45`, `rotate90`, `wrap`, `trim`, `auto` |
+| `AxisRangePadding` | `none`, `normal`, `round`, `additional`, `auto` |
 | `LabelAlignment` | `start`, `center`, `end` |
 
 ### Interaction
 
 | Enum | Values |
 |------|--------|
-| `InteractionAnchorMode` | `screenPosition`, `nearestDataPoint` |
+| `InteractionAnchorMode` | `screenPosition`, `dataPoint` |
 | `FusionLabelAlignmentStrategy` | various label alignment modes |
 | `TextAnchor` | `start`, `middle`, `end` |
 
@@ -652,11 +655,11 @@ Controls how the visible window behaves as data streams in.
 
 | Factory | Key Parameters | Behavior |
 |---------|---------------|----------|
-| `LiveViewportMode.autoScroll(visibleDuration, {leadingPadding, trailingPadding})` | `Duration` | Scrolls to keep latest data visible within a time window |
-| `LiveViewportMode.autoScrollPoints(visiblePoints, {leadingPoints})` | `int` | Scrolls to show the last N points |
+| `LiveViewportMode.autoScroll({visibleDuration, leadingPadding, trailingPadding})` | `Duration` | Scrolls to keep latest data visible within a time window |
+| `LiveViewportMode.autoScrollPoints({visiblePoints, leadingPoints})` | `int` | Scrolls to show the last N points |
 | `LiveViewportMode.fixed({initialRange})` | `(double, double)?` | Static viewport; user pans/zooms manually |
-| `LiveViewportMode.autoScrollUntilInteraction(visibleDuration, {interactionTimeout})` | `Duration`, `Duration?` | Auto-scrolls until user interacts, then freezes |
-| `LiveViewportMode.fillThenScroll(maxDuration, {leadingPadding})` | `Duration` | Grows to fill, then scrolls |
+| `LiveViewportMode.autoScrollUntilInteraction({visibleDuration, interactionTimeout})` | `Duration`, `Duration?` | Auto-scrolls until user interacts, then freezes |
+| `LiveViewportMode.fillThenScroll({maxDuration, leadingPadding})` | `Duration` | Grows to fill, then scrolls |
 
 ### RetentionPolicy (sealed class)
 
@@ -667,8 +670,8 @@ Memory management for long-running live sessions.
 | `RetentionPolicy.rollingCount(int maxPoints)` | count | Keep last N points per series |
 | `RetentionPolicy.rollingDuration(Duration duration)` | time | Keep points within a time window |
 | `RetentionPolicy.unlimited()` | -- | Keep all data (use with caution) |
-| `RetentionPolicy.combined(maxPoints, maxDuration)` | count + time | Evict when either limit is exceeded |
-| `RetentionPolicy.downsampled(recentDuration, archiveResolution, {recentMaxPoints, maxArchivePoints, downsampleMethod})` | mixed | Full-resolution recent data + downsampled archive |
+| `RetentionPolicy.combined({maxPoints, maxDuration})` | count + time | Evict when either limit is exceeded |
+| `RetentionPolicy.downsampled({recentDuration, archiveResolution, recentMaxPoints, maxArchivePoints, downsampleMethod})` | mixed | Full-resolution recent data + downsampled archive |
 
 `DownsampleMethod` enum: `first`, `last`, `average`, `minMax`, `lttb`.
 
@@ -738,7 +741,7 @@ available for manual use:
 
 ```dart
 const downsampler = LTTBDownsampler();
-final reduced = downsampler.downsample(points, targetCount: 500);
+final reduced = downsampler.downsample(data: points, targetPoints: 500);
 ```
 
 ### ChartBoundsCalculator
@@ -752,8 +755,8 @@ of a red error screen. Wrap any chart widget with it.
 
 ### FusionZoomControls
 
-Overlay widget providing +/- zoom buttons. Enable via
-`FusionZoomConfiguration(enableZoomControls: true)`.
+Overlay widget providing +/- zoom buttons. Place it over the chart in a `Stack`;
+`FusionZoomConfiguration.enableZoomControls` currently has no effect.
 
 ---
 
@@ -761,7 +764,7 @@ Overlay widget providing +/- zoom buttons. Enable via
 
 | Constant | Value |
 |----------|-------|
-| `fusionChartsVersion` | `'1.0.1'` |
+| `fusionChartsVersion` | `'1.3.0'` |
 | `fusionChartsName` | `'fusion_charts_flutter'` |
 | `fusionChartsRepository` | GitHub URL |
 | `fusionChartsLicense` | `'MIT'` |
